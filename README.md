@@ -48,7 +48,15 @@ supabase db advisors
 REVIEW_INTENT="코스 생성 수직 슬라이스" pnpm review:claude origin/main
 ```
 
-스크립트는 diff의 일반적인 비밀 패턴을 가린 뒤 Claude를 읽기 전용 plan 모드로 호출합니다. P0/P1은 수정 또는 근거 있는 반박 후 재검토해야 합니다. 최종 병합은 사람이 승인합니다.
+스크립트는 diff의 일반적인 비밀 패턴을 가린 뒤 Claude를 읽기 전용 plan 모드로 호출합니다. 보안·RLS·인증·라우팅·데이터 손실 가능성이 있는 변경은 Claude Opus 5, 일반 앱 코드는 Sonnet, 문서 전용 변경은 Haiku로 자동 라우팅합니다. 위험 변경이 하나라도 섞이면 전체를 Opus 5로 검토합니다.
+
+수동으로 검토 등급을 올릴 수도 있습니다.
+
+```bash
+REVIEW_TIER=critical REVIEW_INTENT="계정 삭제 경계 재검토" pnpm review:claude origin/main
+```
+
+P0/P1은 수정 또는 근거 있는 반박 후 재검토해야 합니다. 최종 병합은 사람이 승인합니다.
 
 ## 출시 차단 조건
 

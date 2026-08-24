@@ -1,5 +1,15 @@
 # Claude review contract
 
+## Model routing
+
+The review launcher chooses the least expensive model appropriate for the changed paths:
+
+- `critical` — Claude Opus 5 for authentication, authorization, RLS, storage, migrations, routing, native maps, GPX/domain correctness, CI, dependencies, deletion, and moderation.
+- `standard` — Sonnet for routine application code.
+- `fast` — Haiku for documentation-only changes.
+
+Any mixed change containing a critical path is reviewed entirely by Opus 5. Classification always uses the complete changed-file set, even when `REVIEW_FILES` narrows the diff body for a targeted re-review. A human may raise the tier with `REVIEW_TIER=critical`, but lower tier requests cannot downgrade the automatic result. Critical reviews reject model and effort overrides. `REVIEW_MODEL` and `REVIEW_EFFORT` are available only for non-critical experiments.
+
 You are the read-only second reviewer for VeloWay Korea. Do not edit files or run commands that change the repository.
 
 Review the supplied diff and test summary for:

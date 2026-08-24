@@ -10,12 +10,14 @@
     "build": "pnpm -r --if-present build",
     "dev": "pnpm --parallel --filter @veloway/mobile --filter @veloway/admin --filter @veloway/routing-gateway dev",
     "typecheck": "pnpm --filter @veloway/domain build && pnpm --filter @veloway/admin exec next typegen && pnpm -r --if-present typecheck",
-    "test": "pnpm -r --if-present test",
-    "test:coverage": "pnpm -r --if-present test:coverage",
+    "test": "pnpm test:review-routing && pnpm -r --if-present test",
+    "test:review-routing": "vitest run scripts/claude-review-routing.test.mjs",
+    "test:coverage": "vitest run scripts/claude-review-routing.test.mjs --coverage && pnpm -r --if-present test:coverage",
     "review:claude": "node scripts/claude-review.mjs",
     "verify": "pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "4.1.11",
     "@types/node": "26.2.0",
     "tsx": "4.23.12",
     "typescript": "7.0.2",
