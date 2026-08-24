@@ -1,0 +1,343 @@
+import type { Coordinate, MapMarker, MapPolyline, PlaceSearchResult, RouteCandidate, RoutePreset } from '@veloway/domain';
+import { lineStringToCoordinates, serializeGpx } from '@veloway/domain';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/auth/AuthProvider';
+import { isSupabaseConfigured, secureStoreAdapter, supabase } from '@/lib/supabase';
+import { createMapAdapter } from '@/maps/createMapAdapter';
+import { NaverMapSurface, type NaverMapSurfaceRef } from '@/maps/NaverMapSurface';
+import { searchPlaces } from '@/maps/placeSearch';
+import { GatewayRoutingProvider } from '@/routing/GatewayRoutingProvider';
+import { colors } from '@/theme';
+
+const PRESETS: Array<{ value: RoutePreset; label: string }> = [
+  { value: 'balanced', label: '균형' },
+  { value: 'safer', label: '안전' },
+  { value: 'low_climb', label: '업힐 회피' },
+  { value: 'paved', label: '포장 우선' },
+];
+
+const formatDistance = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
+const formatDuration = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))}분`;
+const DRAFT_KEY = 'veloway:route-draft:v1';
+
+export function RouteDesignerScreen() {
+  const mapRef = useRef<NaverMapSurfaceRef>(null);
+  const listeners = useRef(new Set<(coordinate: Coordinate) => void>());
+  const [markers, setMarkers] = useState<MapMarker[]>([]);
+  const [polylines, setPolylines] = useState<MapPolyline[]>([]);
+  const [waypoints, setWaypoints] = useState<Coordinate[]>([]);
+  const [preset, setPreset] = useState<RoutePreset>('balanced');
+  const [candidates, setCandidates] = useState<RouteCandidate[]>([]);
+  const [selected, setSelected] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [selectedWaypoint, setSelectedWaypoint] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
+  const { session } = useAuth();
+  const provider = useMemo(() => new GatewayRoutingProvider(), []);
+  const adapter = useMemo(
+    () =>
+      createMapAdapter(mapRef, setMarkers, setPolylines, (listener) => {
+        listeners.current.add(listener);
+        return () => listeners.current.delete(listener);
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    void secureStoreAdapter.getItem(DRAFT_KEY).then((value) => {
+      if (value) {
+        try {
+          const draft = JSON.parse(value) as { waypoints?: Coordinate[]; preset?: RoutePreset };
+          if (Array.isArray(draft.waypoints)) setWaypoints(draft.waypoints.slice(0, 12));
+          if (PRESETS.some((item) => item.value === draft.preset)) setPreset(draft.preset as RoutePreset);
+        } catch {
+          void secureStoreAdapter.removeItem(DRAFT_KEY);
+        }
+      }
+      setDraftHydrated(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const timeout = setTimeout(() => {
+      void secureStoreAdapter.setItem(DRAFT_KEY, JSON.stringify({ waypoints, preset }));
+    }, 350);
+    return () => clearTimeout(timeout);
+  }, [draftHydrated, preset, waypoints]);
+
+  useEffect(
+    () =>
+      adapter.subscribeToMapPress((coordinate) => {
+        setWaypoints((current) => {
+          if (selectedWaypoint !== null && current[selectedWaypoint]) {
+            return current.map((item, index) => (index === selectedWaypoint ? coordinate : item));
+          }
+          return current.length >= 12 ? current : [...current, coordinate];
+        });
+        setSelectedWaypoint(null);
+        setCandidates([]);
+      }),
+    [adapter, selectedWaypoint],
+  );
+
+  useEffect(() => {
+    adapter.setMarkers(
+      waypoints.map((coordinate, index) => ({
+        id: `waypoint-${index}`,
+        coordinate,
+        label: index === 0 ? '출발' : index === waypoints.length - 1 ? '도착' : `${index}`,
+      })),
+    );
+  }, [adapter, waypoints]);
+
+  useEffect(() => {
+    adapter.setPolylines(
+      candidates.map((candidate, index) => ({
+        id: candidate.id,
+        coordinates: lineStringToCoordinates(candidate),
+        color: index === selected ? colors.primary : '#8AA99A',
+        width: index === selected ? 8 : 5,
+      })),
+    );
+  }, [adapter, candidates, selected]);
+
+  const calculateRoute = useCallback(async () => {
+    if (waypoints.length < 2) return Alert.alert('경유점 필요', '지도에서 출발점과 도착점을 찍어 주세요.');
+    setLoading(true);
+    try {
+      const next = await provider.route({ waypoints, preset, alternatives: 3 });
+      setCandidates(next);
+      setSelected(0);
+    } catch (error) {
+      Alert.alert('경로 계산 실패', error instanceof Error ? error.message : '다시 시도해 주세요.');
+    } finally {
+      setLoading(false);
+    }
+  }, [preset, provider, waypoints]);
+
+  const locateMe = useCallback(async () => {
+    try {
+      const coordinate = await adapter.getCurrentLocation();
+      adapter.moveCamera({ center: coordinate, zoom: 16 });
+    } catch (error) {
+      Alert.alert('현재 위치', error instanceof Error ? error.message : '위치를 확인하지 못했습니다.');
+    }
+  }, [adapter]);
+
+  const submitSearch = useCallback(async () => {
+    if (searchQuery.trim().length < 2) return;
+    try {
+      setSearchResults(await searchPlaces(searchQuery.trim()));
+    } catch (error) {
+      Alert.alert('장소 검색 실패', error instanceof Error ? error.message : '다시 시도해 주세요.');
+    }
+  }, [searchQuery]);
+
+  const chooseSearchResult = useCallback((result: PlaceSearchResult) => {
+    adapter.moveCamera({ center: result.coordinate, zoom: 16 });
+    setSearchResults([]);
+    setSearchQuery(result.title);
+  }, [adapter]);
+
+  const exportGpx = useCallback(async () => {
+    const candidate = candidates[selected];
+    if (!candidate) return;
+    if (!(await Sharing.isAvailableAsync())) return Alert.alert('공유 불가', '이 기기에서는 파일 공유를 지원하지 않습니다.');
+    const uri = `${FileSystem.cacheDirectory}veloway-route-${candidate.id}.gpx`;
+    await FileSystem.writeAsStringAsync(uri, serializeGpx('VeloWay 코스', candidate));
+    await Sharing.shareAsync(uri, { mimeType: 'application/gpx+xml', UTI: 'com.topografix.gpx' });
+  }, [candidates, selected]);
+
+  const saveRoute = useCallback(async () => {
+    const candidate = candidates[selected];
+    if (!candidate) return;
+    if (!session || !isSupabaseConfigured) return Alert.alert('로그인 필요', '내 코스로 저장하려면 먼저 로그인해 주세요.');
+    const { error } = await supabase.rpc('save_route', {
+      payload: {
+        name: `나의 ${PRESETS.find((item) => item.value === preset)?.label ?? ''} 코스`,
+        description: '',
+        difficulty: candidate.ascentMeters > 500 ? 'hard' : candidate.ascentMeters > 200 ? 'moderate' : 'easy',
+        visibility: 'private',
+        preset,
+        tags: [],
+        geometry: candidate.geometry,
+        waypoints,
+        stats: candidate,
+      },
+    });
+    if (error) return Alert.alert('저장 실패', error.message);
+    await secureStoreAdapter.removeItem(DRAFT_KEY);
+    Alert.alert('저장 완료', '내 코스에 저장했습니다.');
+  }, [candidates, preset, selected, session, waypoints]);
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.eyebrow}>수도권 자전거 코스</Text>
+          <Text style={styles.title}>어디로 달려볼까요?</Text>
+        </View>
+        <Pressable accessibilityRole="button" onPress={locateMe} style={styles.roundButton}>
+          <Text style={styles.roundButtonText}>현위치</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.searchArea}>
+        <View style={styles.searchRow}>
+          <TextInput
+            accessibilityLabel="장소 검색"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onSubmitEditing={() => void submitSearch()}
+            placeholder="주소 또는 장소 검색"
+            returnKeyType="search"
+            style={styles.searchInput}
+          />
+          <Pressable onPress={() => void submitSearch()} style={styles.searchButton}><Text style={styles.searchButtonText}>검색</Text></Pressable>
+        </View>
+        {searchResults.length > 0 && (
+          <View style={styles.searchResults}>
+            {searchResults.slice(0, 4).map((result) => (
+              <Pressable key={result.id} onPress={() => chooseSearchResult(result)} style={styles.searchResult}>
+                <Text numberOfLines={1} style={styles.searchResultTitle}>{result.title}</Text>
+                {!!result.subtitle && <Text numberOfLines={1} style={styles.searchResultSubtitle}>{result.subtitle}</Text>}
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </View>
+
+      <View style={styles.map}>
+        <NaverMapSurface
+          ref={mapRef}
+          markers={markers}
+          polylines={polylines}
+          onMapPress={(coordinate) => listeners.current.forEach((listener) => listener(coordinate))}
+        />
+        <View style={styles.hint}><Text style={styles.hintText}>지도를 눌러 출발·경유·도착점을 추가하세요</Text></View>
+        <View style={styles.mapActions}>
+          <Pressable onPress={() => { setWaypoints((current) => current.slice(0, -1)); setCandidates([]); }} style={styles.mapAction}>
+            <Text>실행 취소</Text>
+          </Pressable>
+          <Pressable onPress={() => { setWaypoints([]); setCandidates([]); void secureStoreAdapter.removeItem(DRAFT_KEY); }} style={styles.mapAction}>
+            <Text>초기화</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.panel}>
+        {waypoints.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.waypoints}>
+            {waypoints.map((_waypoint, index) => (
+              <Pressable key={index} onPress={() => setSelectedWaypoint(index)} style={[styles.waypoint, selectedWaypoint === index && styles.waypointActive]}>
+                <Text style={selectedWaypoint === index ? styles.waypointTextActive : styles.waypointText}>{index === 0 ? '출발' : index === waypoints.length - 1 ? '도착' : `경유 ${index}`}</Text>
+              </Pressable>
+            ))}
+            {selectedWaypoint !== null && (
+              <Pressable onPress={() => { setWaypoints((current) => current.filter((_item, index) => index !== selectedWaypoint)); setSelectedWaypoint(null); setCandidates([]); }} style={styles.deleteWaypoint}>
+                <Text style={{ color: colors.danger }}>선택 삭제</Text>
+              </Pressable>
+            )}
+          </ScrollView>
+        )}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presets}>
+          {PRESETS.map((item) => (
+            <Pressable
+              key={item.value}
+              onPress={() => setPreset(item.value)}
+              style={[styles.chip, preset === item.value && styles.chipActive]}
+            >
+              <Text style={[styles.chipText, preset === item.value && styles.chipTextActive]}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        {candidates.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
+            {candidates.map((candidate, index) => (
+              <Pressable key={candidate.id} onPress={() => setSelected(index)} style={[styles.candidate, selected === index && styles.candidateActive]}>
+                <Text style={styles.candidateTitle}>대안 {index + 1}</Text>
+                <Text style={styles.metric}>{formatDistance(candidate.distanceMeters)} · {formatDuration(candidate.durationSeconds)}</Text>
+                <Text style={styles.meta}>상승 {candidate.ascentMeters}m · 안전 {candidate.safetyScore}점</Text>
+                {candidate.dataConfidence === 'low' && <Text style={styles.warning}>데이터 확인 필요</Text>}
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={styles.count}>{waypoints.length}/12 지점 선택됨</Text>
+        )}
+        <View style={styles.bottomActions}>
+          {candidates.length > 0 && <Pressable onPress={exportGpx} style={styles.secondaryButton}><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
+          {candidates.length > 0 && <Pressable onPress={saveRoute} style={styles.secondaryButton}><Text style={styles.secondaryText}>저장</Text></Pressable>}
+          <Pressable disabled={loading || waypoints.length < 2} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2) && styles.disabled]}>
+            {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
+          </Pressable>
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  header: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  eyebrow: { color: colors.primary, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
+  title: { color: colors.ink, fontSize: 24, fontWeight: '800', marginTop: 3 },
+  roundButton: { backgroundColor: colors.primarySoft, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 9 },
+  roundButtonText: { color: colors.primary, fontWeight: '700' },
+  searchArea: { zIndex: 3, paddingHorizontal: 16, paddingBottom: 10 },
+  searchRow: { flexDirection: 'row', gap: 8 },
+  searchInput: { flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: colors.border, borderRadius: 13, paddingHorizontal: 14, minHeight: 44, color: colors.ink },
+  searchButton: { backgroundColor: colors.ink, borderRadius: 13, paddingHorizontal: 16, justifyContent: 'center' },
+  searchButtonText: { color: 'white', fontWeight: '700' },
+  searchResults: { position: 'absolute', top: 47, left: 16, right: 16, backgroundColor: 'white', borderRadius: 13, borderWidth: 1, borderColor: colors.border, paddingVertical: 4 },
+  searchResult: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  searchResultTitle: { color: colors.ink, fontWeight: '700' },
+  searchResultSubtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  map: { flex: 1, minHeight: 300, overflow: 'hidden' },
+  hint: { position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: 'rgba(16,37,26,0.86)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
+  hintText: { color: 'white', fontSize: 12 },
+  mapActions: { position: 'absolute', right: 12, bottom: 12, gap: 7 },
+  mapAction: { backgroundColor: 'white', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 5 },
+  panel: { backgroundColor: colors.card, paddingVertical: 12, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  waypoints: { gap: 7, paddingHorizontal: 16, paddingBottom: 10 },
+  waypoint: { backgroundColor: colors.background, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7 },
+  waypointActive: { backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primary },
+  waypointText: { color: colors.muted, fontSize: 12 },
+  waypointTextActive: { color: colors.primary, fontSize: 12, fontWeight: '700' },
+  deleteWaypoint: { borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7, borderWidth: 1, borderColor: '#F3B4AD' },
+  presets: { gap: 8, paddingHorizontal: 16 },
+  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: { color: colors.ink, fontWeight: '600' },
+  chipTextActive: { color: 'white' },
+  count: { color: colors.muted, paddingHorizontal: 18, paddingTop: 15 },
+  candidates: { gap: 10, paddingHorizontal: 16, paddingTop: 12 },
+  candidate: { width: 176, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12 },
+  candidateActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  candidateTitle: { color: colors.ink, fontWeight: '800' },
+  metric: { color: colors.ink, fontWeight: '700', marginTop: 7 },
+  meta: { color: colors.muted, fontSize: 12, marginTop: 3 },
+  warning: { color: colors.warning, fontSize: 11, marginTop: 6 },
+  bottomActions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 13 },
+  primaryButton: { flex: 2, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  primaryText: { color: 'white', fontWeight: '800' },
+  secondaryButton: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  secondaryText: { color: colors.primary, fontWeight: '700' },
+  disabled: { opacity: 0.4 },
+});

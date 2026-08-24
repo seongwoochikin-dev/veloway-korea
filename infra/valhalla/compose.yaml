@@ -1,0 +1,51 @@
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:3.8.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8002"
+    environment:
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: "True"
+      build_tar: "True"
+      force_rebuild: "False"
+      server_threads: "2"
+      use_tiles_ignore_pbf: "True"
+    volumes:
+      - ./data:/custom_files
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 15m
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+
+  routing-gateway:
+    build:
+      context: ../..
+      dockerfile: services/routing-gateway/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      valhalla:
+        condition: service_healthy
+    environment:
+      PORT: "4100"
+      VALHALLA_URL: http://valhalla:8002
+      GRAPH_VERSION: ${GRAPH_VERSION:?Set GRAPH_VERSION}
+      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:?Set SUPABASE_JWKS_URL}
+      AUTH_REQUIRED: "true"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://admin.veloway.kr}
+      NAVER_MAPS_CLIENT_ID: ${NAVER_MAPS_CLIENT_ID:?Set NAVER_MAPS_CLIENT_ID}
+      NAVER_MAPS_CLIENT_SECRET: ${NAVER_MAPS_CLIENT_SECRET:?Set NAVER_MAPS_CLIENT_SECRET}
+    ports:
+      - "4100:4100"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4100/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5

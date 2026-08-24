@@ -1,0 +1,24 @@
+{
+  "name": "veloway-korea",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.19.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "dev": "pnpm --parallel --filter @veloway/mobile --filter @veloway/admin --filter @veloway/routing-gateway dev",
+    "typecheck": "pnpm --filter @veloway/domain build && pnpm --filter @veloway/admin exec next typegen && pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:coverage": "pnpm -r --if-present test:coverage",
+    "review:claude": "node scripts/claude-review.mjs",
+    "verify": "pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "26.2.0",
+    "tsx": "4.23.12",
+    "typescript": "7.0.2",
+    "vitest": "4.1.11"
+  }
+}

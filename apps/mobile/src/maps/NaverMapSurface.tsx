@@ -1,0 +1,76 @@
+import {
+  NaverMapMarkerOverlay,
+  NaverMapPathOverlay,
+  NaverMapView,
+  type NaverMapViewRef,
+} from '@mj-studio/react-native-naver-map';
+import type { CameraOptions, Coordinate, MapMarker, MapPolyline } from '@veloway/domain';
+import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
+import * as Location from 'expo-location';
+
+export type NaverMapSurfaceRef = {
+  moveCamera: (options: CameraOptions) => void;
+  getCurrentLocation: () => Promise<Coordinate>;
+};
+
+type Props = {
+  markers: MapMarker[];
+  polylines: MapPolyline[];
+  onMapPress: (coordinate: Coordinate) => void;
+};
+
+export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function NaverMapSurface(
+  { markers, polylines, onMapPress },
+  ref,
+) {
+  const mapRef = useRef<NaverMapViewRef>(null);
+
+  useImperativeHandle(ref, () => ({
+    moveCamera(options) {
+      mapRef.current?.animateCameraTo({
+        ...options.center,
+        zoom: options.zoom ?? 15,
+        duration: options.animated === false ? 0 : 350,
+      });
+    },
+    async getCurrentLocation() {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) throw new Error('현재 위치 권한이 필요합니다.');
+      const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      return { latitude: location.coords.latitude, longitude: location.coords.longitude };
+    },
+  }));
+
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <NaverMapView
+        ref={mapRef}
+        style={StyleSheet.absoluteFill}
+        initialCamera={{ latitude: 37.5665, longitude: 126.978, zoom: 12 }}
+        isShowLocationButton
+        isExtentBoundedInKorea
+        layerGroups={{ BUILDING: true, TRAFFIC: false, TRANSIT: false, BICYCLE: true, MOUNTAIN: false, CADASTRAL: false }}
+        onTapMap={({ latitude, longitude }) => onMapPress({ latitude, longitude })}
+      >
+        {markers.map((marker, index) => (
+          <NaverMapMarkerOverlay
+            key={marker.id}
+            latitude={marker.coordinate.latitude}
+            longitude={marker.coordinate.longitude}
+            caption={{ text: marker.label ?? String(index + 1) }}
+          />
+        ))}
+        {polylines.map((line) => (
+          <NaverMapPathOverlay
+            key={line.id}
+            coords={line.coordinates}
+            color={line.color}
+            width={line.width}
+            outlineWidth={2}
+          />
+        ))}
+      </NaverMapView>
+    </View>
+  );
+});

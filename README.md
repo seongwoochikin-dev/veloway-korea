@@ -1,0 +1,55 @@
+# VeloWay Korea
+
+수도권 자전거 라이더를 위한 코스 설계·추천·공유 앱의 모노레포입니다.
+
+## 구성
+
+- `apps/mobile`: Expo SDK 57 + Expo Router 모바일 앱
+- `apps/admin`: 신고 검토용 Next.js 16 관리자 웹
+- `packages/domain`: 공급자 중립 지도·라우팅 계약, 지리/GPX 로직
+- `services/routing-gateway`: JWT 검증, 요청 제한, 캐시, Valhalla 정규화
+- `supabase`: PostGIS 스키마, RLS, 원자적 RPC, DB 테스트
+- `infra/valhalla`: Valhalla 3.8.3 운영 구성
+
+## 로컬 시작
+
+Node.js 22 이상과 pnpm 11이 필요합니다.
+
+```bash
+cp .env.example .env
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm --filter @veloway/routing-gateway dev
+pnpm --filter @veloway/mobile dev
+pnpm --filter @veloway/admin dev
+```
+
+네이버 지도는 Expo Go에서 실행되지 않습니다. Client ID를 설정한 후 Expo 개발 빌드를 사용하세요. 키가 없는 상태에서도 도메인과 게이트웨이 테스트는 실행할 수 있습니다.
+
+Supabase CLI와 Docker가 설치된 환경에서는 다음 순서로 로컬 DB를 검증합니다.
+
+```bash
+supabase start
+supabase db reset
+supabase test db
+supabase db advisors
+```
+
+계정 삭제 Edge Function에는 서버 전용 `SUPABASE_SECRET_KEY`와 `SUPABASE_PUBLISHABLE_KEY`를 설정하고 JWT 검증을 켠 상태로 배포합니다. 두 값은 모바일이나 `NEXT_PUBLIC_` 환경에 넣지 않습니다.
+
+새 Supabase 프로젝트는 Data API 자동 노출이 꺼져 있을 수 있습니다. 초기 migration이 필요한 `GRANT`와 RLS를 모두 선언하므로 둘을 분리해 제거하지 마세요.
+
+## Claude 리뷰
+
+변경을 커밋하고 다음을 실행합니다.
+
+```bash
+REVIEW_INTENT="코스 생성 수직 슬라이스" pnpm review:claude origin/main
+```
+
+스크립트는 diff의 일반적인 비밀 패턴을 가린 뒤 Claude를 읽기 전용 plan 모드로 호출합니다. P0/P1은 수정 또는 근거 있는 반박 후 재검토해야 합니다. 최종 병합은 사람이 승인합니다.
+
+## 출시 차단 조건
+
+[지도·데이터 게이트](docs/legal-and-data-gate.md)를 승인하고, 수도권 대표 코스 20개 실측 및 RLS 보안 검증을 마치기 전에는 외부 베타를 배포하지 않습니다.

@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light;
+  --ink: #10251a;
+  --muted: #64756d;
+  --green: #087a45;
+  --soft: #ddf7e8;
+  --line: #dde7e1;
+  --paper: #f6faf7;
+  font-family: Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); }
+button { font: inherit; }
+.shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 42px 0 80px; }
+.topbar { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 28px; }
+.eyebrow { color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .12em; }
+h1 { font-size: clamp(28px, 4vw, 42px); margin: 5px 0 0; letter-spacing: -.04em; }
+.status { color: var(--muted); font-size: 14px; }
+.grid { display: grid; gap: 14px; }
+.report { background: white; border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; grid-template-columns: 1fr auto; gap: 20px; }
+.report h2 { font-size: 19px; margin: 5px 0 8px; }
+.meta { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.reason { margin: 12px 0 0; padding: 11px 13px; background: #fff8e7; color: #755000; border-radius: 10px; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.button { border: 0; border-radius: 11px; padding: 10px 14px; cursor: pointer; font-weight: 750; }
+.button.primary { background: var(--green); color: white; }
+.button.secondary { background: var(--soft); color: var(--green); }
+.login { min-height: 70vh; display: grid; place-items: center; }
+.login-card { width: min(440px, 100%); background: white; border: 1px solid var(--line); border-radius: 24px; padding: 32px; text-align: center; }
+.login-card p { color: var(--muted); line-height: 1.7; }
+.empty { text-align: center; color: var(--muted); background: white; border: 1px dashed var(--line); border-radius: 18px; padding: 64px 20px; }
+@media (max-width: 700px) { .report { grid-template-columns: 1fr; } .actions { justify-content: flex-start; } }
