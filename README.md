@@ -2,6 +2,8 @@
 
 수도권 자전거 라이더를 위한 코스 설계·추천·공유 앱의 모노레포입니다.
 
+앱 개발을 처음부터 공부하며 진행하려면 [프로젝트 학습 가이드](docs/learning-guide/README.md)에서 전체 그림과 단계별 실습 순서부터 시작하세요.
+
 ## 구성
 
 - `apps/mobile`: Expo SDK 57 + Expo Router 모바일 앱
