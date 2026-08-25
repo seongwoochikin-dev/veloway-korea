@@ -1,7 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
 const config: ExpoConfig = {
-  name: 'VeloWay Korea',
+  name: 'RideKorea',
   slug: 'veloway-korea',
   scheme: 'veloway',
   version: '0.1.0',
@@ -10,10 +10,10 @@ const config: ExpoConfig = {
   newArchEnabled: true,
   ios: {
     supportsTablet: false,
-    bundleIdentifier: 'kr.co.veloway.app',
+    bundleIdentifier: 'kr.co.ridekr.app',
   },
   android: {
-    package: 'kr.co.veloway.app',
+    package: 'kr.co.ridekr.app',
     adaptiveIcon: { backgroundColor: '#DDF7E8' },
   },
   plugins: [
