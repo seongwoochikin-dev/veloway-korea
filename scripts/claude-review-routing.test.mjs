@@ -21,6 +21,7 @@ describe('Claude review model routing', () => {
     'apps/mobile/app/(auth)/sign-in.tsx',
     'packages/domain/src/gpx/writer.ts',
     '.github/workflows/ci.yml',
+    'scripts/valhalla-data.mjs',
     'pnpm-lock.yaml',
   ])('routes security-sensitive file %s to Opus 5', (file) => {
     expect(selectReviewProfile([file], {})).toEqual({

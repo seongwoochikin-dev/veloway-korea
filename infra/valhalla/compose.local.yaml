@@ -1,0 +1,26 @@
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:3.8.3
+    restart: "no"
+    ports:
+      - "127.0.0.1:8002:8002"
+    environment:
+      build_admins: "True"
+      build_time_zones: "True"
+      build_elevation: ${VALHALLA_BUILD_ELEVATION:-False}
+      build_tar: "True"
+      force_rebuild: ${VALHALLA_FORCE_REBUILD:-False}
+      server_threads: ${VALHALLA_SERVER_THREADS:-2}
+      use_tiles_ignore_pbf: ${VALHALLA_USE_TILES_IGNORE_PBF:-False}
+    volumes:
+      - ./data:/custom_files
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 15m
+    deploy:
+      resources:
+        limits:
+          memory: 8G

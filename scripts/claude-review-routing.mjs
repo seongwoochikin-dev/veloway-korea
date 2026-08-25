@@ -13,6 +13,7 @@ const CRITICAL_PATHS = [
   /^\.github\/workflows\//,
   /(^|\/)\(?(auth|authorization|security|supabase|rls|storage|migration|moderation|delete-account)\)?(\/|\.|$)/,
   /^scripts\/claude-review/,
+  /^scripts\/valhalla-/,
   /(^|\/)(package\.json|pnpm-lock\.yaml|CLAUDE\.md)$/,
 ];
 
