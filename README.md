@@ -27,6 +27,13 @@ pnpm --filter @veloway/mobile dev
 pnpm --filter @veloway/admin dev
 ```
 
+Valhalla 그래프를 준비하기 전에는 개발 전용 모의 공급자로 앱→게이트웨이→지도 경로선 흐름을 확인할 수 있습니다. 반환 경로는 직선 기반 시각 테스트 데이터이며 실제 주행에 사용하면 안 됩니다.
+
+```bash
+pnpm --filter @veloway/routing-gateway dev:mock
+adb reverse tcp:4100 tcp:4100
+```
+
 네이버 지도는 Expo Go에서 실행되지 않습니다. Client ID를 설정한 후 Expo 개발 빌드를 사용하세요. 키가 없는 상태에서도 도메인과 게이트웨이 테스트는 실행할 수 있습니다.
 
 Supabase CLI와 Docker가 설치된 환경에서는 다음 순서로 로컬 DB를 검증합니다.

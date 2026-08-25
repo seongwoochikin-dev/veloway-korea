@@ -1,5 +1,6 @@
 import type { RouteCandidate, RoutingProvider } from '@veloway/domain';
 import { describe, expect, it, vi } from 'vitest';
+import { MockRoutingProvider } from './mock.js';
 import { buildServer } from './server.js';
 
 const result: RouteCandidate = {
@@ -17,6 +18,7 @@ const result: RouteCandidate = {
 };
 
 const config = {
+  NODE_ENV: 'test' as const,
   PORT: 4100,
   HOST: '127.0.0.1',
   VALHALLA_URL: 'http://localhost:8002',
@@ -24,10 +26,36 @@ const config = {
   AUTH_REQUIRED: false,
   ALLOWED_ORIGINS: 'http://localhost:8081',
   GRAPH_VERSION: 'test',
+  ROUTING_PROVIDER: 'valhalla' as const,
   NAVER_GEOCODING_URL: 'https://maps.example.test/geocode',
 };
 
 describe('routing gateway', () => {
+  it('reports mock mode in health and returns schema-normalized mock candidates', async () => {
+    const mockConfig = { ...config, ROUTING_PROVIDER: 'mock' as const, GRAPH_VERSION: 'mock-local' };
+    const app = buildServer(mockConfig, new MockRoutingProvider(mockConfig.GRAPH_VERSION));
+
+    const health = await app.inject({ method: 'GET', url: '/health' });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/routes',
+      payload: {
+        waypoints: [
+          { latitude: 37.528, longitude: 126.932 },
+          { latitude: 37.526, longitude: 127.02 },
+        ],
+        preset: 'balanced',
+        alternatives: 3,
+      },
+    });
+
+    expect(health.json()).toMatchObject({ routingProvider: 'mock', graphVersion: 'mock-local' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().candidates).toHaveLength(3);
+    expect(response.json().candidates[0].warnings[0]).toContain('실제 주행');
+    await app.close();
+  });
+
   it('rejects unauthenticated route and search requests when auth is required', async () => {
     const protectedConfig = {
       ...config,

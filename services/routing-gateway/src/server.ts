@@ -36,7 +36,7 @@ class FixedWindowRateLimiter {
 export function buildServer(config: GatewayConfig, provider: RoutingProvider, searchProvider?: SearchProvider) {
   const server = Fastify({
     logController: new LogController({ disableRequestLogging: true }),
-    logger: process.env.NODE_ENV === 'test' ? false : {
+    logger: config.NODE_ENV === 'test' ? false : {
       redact: ['req.headers.authorization'],
       serializers: {
         req(request) {
@@ -53,7 +53,11 @@ export function buildServer(config: GatewayConfig, provider: RoutingProvider, se
   void server.register(cors, {
     origin: (origin, callback) => callback(null, !origin || origins.has(origin)),
   });
-  server.get('/health', async () => ({ status: 'ok', graphVersion: config.GRAPH_VERSION }));
+  server.get('/health', async () => ({
+    status: 'ok',
+    graphVersion: config.GRAPH_VERSION,
+    routingProvider: config.ROUTING_PROVIDER,
+  }));
 
   async function verifyRequest(authorization: string | undefined, fallbackKey: string): Promise<string | null> {
     if (!config.AUTH_REQUIRED) return `development:${fallbackKey}`;

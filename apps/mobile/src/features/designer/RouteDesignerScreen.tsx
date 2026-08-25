@@ -21,6 +21,7 @@ import { NaverMapSurface, type NaverMapSurfaceRef } from '@/maps/NaverMapSurface
 import { searchPlaces } from '@/maps/placeSearch';
 import { GatewayRoutingProvider } from '@/routing/GatewayRoutingProvider';
 import { colors } from '@/theme';
+import { isMockCandidate } from './routeSafety';
 
 const PRESETS: Array<{ value: RoutePreset; label: string }> = [
   { value: 'balanced', label: '균형' },
@@ -57,6 +58,8 @@ export function RouteDesignerScreen() {
       }),
     [],
   );
+  const selectedCandidate = candidates[selected];
+  const selectedIsMock = selectedCandidate ? isMockCandidate(selectedCandidate) : false;
 
   useEffect(() => {
     void secureStoreAdapter.getItem(DRAFT_KEY).then((value) => {
@@ -158,6 +161,9 @@ export function RouteDesignerScreen() {
   const exportGpx = useCallback(async () => {
     const candidate = candidates[selected];
     if (!candidate) return;
+    if (isMockCandidate(candidate)) {
+      return Alert.alert('개발용 경로', '모의 경로는 GPX로 공유할 수 없습니다.');
+    }
     if (!(await Sharing.isAvailableAsync())) return Alert.alert('공유 불가', '이 기기에서는 파일 공유를 지원하지 않습니다.');
     const uri = `${FileSystem.cacheDirectory}veloway-route-${candidate.id}.gpx`;
     await FileSystem.writeAsStringAsync(uri, serializeGpx('VeloWay 코스', candidate));
@@ -167,6 +173,9 @@ export function RouteDesignerScreen() {
   const saveRoute = useCallback(async () => {
     const candidate = candidates[selected];
     if (!candidate) return;
+    if (isMockCandidate(candidate)) {
+      return Alert.alert('개발용 경로', '모의 경로는 내 코스로 저장할 수 없습니다.');
+    }
     if (!session || !isSupabaseConfigured) return Alert.alert('로그인 필요', '내 코스로 저장하려면 먼저 로그인해 주세요.');
     const { error } = await supabase.rpc('save_route', {
       payload: {
@@ -267,6 +276,11 @@ export function RouteDesignerScreen() {
             </Pressable>
           ))}
         </ScrollView>
+        {!!selectedCandidate?.warnings.length && (
+          <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.warningBanner}>
+            <Text style={styles.warningBannerText}>{selectedCandidate.warnings.join('\n')}</Text>
+          </View>
+        )}
         {candidates.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
             {candidates.map((candidate, index) => (
@@ -274,7 +288,11 @@ export function RouteDesignerScreen() {
                 <Text style={styles.candidateTitle}>대안 {index + 1}</Text>
                 <Text style={styles.metric}>{formatDistance(candidate.distanceMeters)} · {formatDuration(candidate.durationSeconds)}</Text>
                 <Text style={styles.meta}>상승 {candidate.ascentMeters}m · 안전 {candidate.safetyScore}점</Text>
-                {candidate.dataConfidence === 'low' && <Text style={styles.warning}>데이터 확인 필요</Text>}
+                {candidate.dataConfidence === 'low' && (
+                  <Text numberOfLines={2} style={styles.warning}>
+                    {candidate.warnings[0] ?? '데이터 확인 필요'}
+                  </Text>
+                )}
               </Pressable>
             ))}
           </ScrollView>
@@ -282,8 +300,8 @@ export function RouteDesignerScreen() {
           <Text style={styles.count}>{waypoints.length}/12 지점 선택됨</Text>
         )}
         <View style={styles.bottomActions}>
-          {candidates.length > 0 && <Pressable onPress={exportGpx} style={styles.secondaryButton}><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
-          {candidates.length > 0 && <Pressable onPress={saveRoute} style={styles.secondaryButton}><Text style={styles.secondaryText}>저장</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={exportGpx} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={saveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>저장</Text></Pressable>}
           <Pressable disabled={loading || waypoints.length < 2} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2) && styles.disabled]}>
             {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
           </Pressable>
@@ -334,6 +352,8 @@ const styles = StyleSheet.create({
   metric: { color: colors.ink, fontWeight: '700', marginTop: 7 },
   meta: { color: colors.muted, fontSize: 12, marginTop: 3 },
   warning: { color: colors.warning, fontSize: 11, marginTop: 6 },
+  warningBanner: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, backgroundColor: '#FFF4D6', paddingHorizontal: 12, paddingVertical: 9 },
+  warningBannerText: { color: '#8A5200', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   bottomActions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 13 },
   primaryButton: { flex: 2, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: 'white', fontWeight: '800' },

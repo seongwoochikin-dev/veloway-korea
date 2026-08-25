@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/index.ts",
+    "dev:mock": "NODE_ENV=development HOST=127.0.0.1 AUTH_REQUIRED=false ROUTING_PROVIDER=mock GRAPH_VERSION=mock-local tsx watch src/index.ts",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
