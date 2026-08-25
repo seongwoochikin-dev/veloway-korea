@@ -6,6 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +24,14 @@ import { NaverMapSurface, type NaverMapSurfaceRef } from '@/maps/NaverMapSurface
 import { searchPlaces } from '@/maps/placeSearch';
 import { GatewayRoutingProvider } from '@/routing/GatewayRoutingProvider';
 import { colors } from '@/theme';
+import {
+  buildSaveRoutePayload,
+  createDefaultRouteSaveForm,
+  validateRouteSaveForm,
+  type RouteDifficulty,
+  type RouteSaveForm,
+  type RouteVisibility,
+} from './routeSave';
 import { isMockCandidate } from './routeSafety';
 
 const PRESETS: Array<{ value: RoutePreset; label: string }> = [
@@ -28,6 +39,18 @@ const PRESETS: Array<{ value: RoutePreset; label: string }> = [
   { value: 'safer', label: '안전' },
   { value: 'low_climb', label: '업힐 회피' },
   { value: 'paved', label: '포장 우선' },
+];
+
+const DIFFICULTIES: Array<{ value: RouteDifficulty; label: string }> = [
+  { value: 'easy', label: '쉬움' },
+  { value: 'moderate', label: '보통' },
+  { value: 'hard', label: '어려움' },
+];
+
+const VISIBILITIES: Array<{ value: RouteVisibility; label: string }> = [
+  { value: 'draft', label: '임시저장' },
+  { value: 'private', label: '나만 보기' },
+  { value: 'public', label: '공개' },
 ];
 
 const formatDistance = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
@@ -48,6 +71,8 @@ export function RouteDesignerScreen() {
   const [selectedWaypoint, setSelectedWaypoint] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
+  const [saveForm, setSaveForm] = useState<RouteSaveForm | null>(null);
+  const [saving, setSaving] = useState(false);
   const { session } = useAuth();
   const provider = useMemo(() => new GatewayRoutingProvider(), []);
   const adapter = useMemo(
@@ -170,30 +195,48 @@ export function RouteDesignerScreen() {
     await Sharing.shareAsync(uri, { mimeType: 'application/gpx+xml', UTI: 'com.topografix.gpx' });
   }, [candidates, selected]);
 
-  const saveRoute = useCallback(async () => {
+  const openSaveRoute = useCallback(() => {
     const candidate = candidates[selected];
     if (!candidate) return;
     if (isMockCandidate(candidate)) {
       return Alert.alert('개발용 경로', '모의 경로는 내 코스로 저장할 수 없습니다.');
     }
-    if (!session || !isSupabaseConfigured) return Alert.alert('로그인 필요', '내 코스로 저장하려면 먼저 로그인해 주세요.');
-    const { error } = await supabase.rpc('save_route', {
-      payload: {
-        name: `나의 ${PRESETS.find((item) => item.value === preset)?.label ?? ''} 코스`,
-        description: '',
-        difficulty: candidate.ascentMeters > 500 ? 'hard' : candidate.ascentMeters > 200 ? 'moderate' : 'easy',
-        visibility: 'private',
-        preset,
-        tags: [],
-        geometry: candidate.geometry,
-        waypoints,
-        stats: candidate,
-      },
-    });
-    if (error) return Alert.alert('저장 실패', error.message);
-    await secureStoreAdapter.removeItem(DRAFT_KEY);
-    Alert.alert('저장 완료', '내 코스에 저장했습니다.');
-  }, [candidates, preset, selected, session, waypoints]);
+    const presetLabel = PRESETS.find((item) => item.value === preset)?.label ?? '자전거';
+    setSaveForm(createDefaultRouteSaveForm(presetLabel, candidate));
+  }, [candidates, preset, selected]);
+
+  const saveRoute = useCallback(async () => {
+    const candidate = candidates[selected];
+    if (!candidate || !saveForm || saving) return;
+
+    const validation = validateRouteSaveForm(saveForm);
+    if (!validation.ok) return Alert.alert('입력 확인', validation.message);
+    if (!isSupabaseConfigured) {
+      return Alert.alert('서버 설정 필요', 'Supabase 연결을 설정한 뒤 로그인해 주세요.');
+    }
+    if (!session) return Alert.alert('로그인 필요', '내 코스로 저장하려면 먼저 로그인해 주세요.');
+
+    setSaving(true);
+    try {
+      const { error } = await supabase.rpc('save_route', {
+        payload: buildSaveRoutePayload({
+          form: validation.value,
+          candidate,
+          preset,
+          waypoints,
+        }),
+      });
+      if (error) return Alert.alert('저장 실패', '코스를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+
+      await secureStoreAdapter.removeItem(DRAFT_KEY);
+      setSaveForm(null);
+      Alert.alert('저장 완료', validation.value.visibility === 'public' ? '공개 코스로 저장했습니다.' : '내 코스에 저장했습니다.');
+    } catch {
+      Alert.alert('저장 실패', '네트워크 연결을 확인하고 다시 시도해 주세요.');
+    } finally {
+      setSaving(false);
+    }
+  }, [candidates, preset, saveForm, saving, selected, session, waypoints]);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -301,12 +344,113 @@ export function RouteDesignerScreen() {
         )}
         <View style={styles.bottomActions}>
           {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={exportGpx} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={saveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>저장</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={openSaveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>저장</Text></Pressable>}
           <Pressable disabled={loading || waypoints.length < 2} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2) && styles.disabled]}>
             {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
           </Pressable>
         </View>
       </View>
+
+      <Modal
+        animationType="slide"
+        onRequestClose={() => { if (!saving) setSaveForm(null); }}
+        transparent
+        visible={saveForm !== null}
+      >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalBackdrop}>
+          <Pressable accessibilityLabel="저장 창 닫기" disabled={saving} onPress={() => setSaveForm(null)} style={styles.modalDismissArea} />
+          {saveForm && (
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeader}>
+                <View>
+                  <Text style={styles.modalEyebrow}>내 코스</Text>
+                  <Text style={styles.modalTitle}>코스 저장</Text>
+                </View>
+                <Pressable accessibilityRole="button" disabled={saving} onPress={() => setSaveForm(null)} style={styles.closeButton}>
+                  <Text style={styles.closeButtonText}>닫기</Text>
+                </Pressable>
+              </View>
+
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                <Text style={styles.fieldLabel}>코스 이름</Text>
+                <TextInput
+                  accessibilityLabel="코스 이름"
+                  autoFocus
+                  maxLength={80}
+                  onChangeText={(name) => setSaveForm((current) => current ? { ...current, name } : current)}
+                  placeholder="예: 한강 야간 라이딩"
+                  style={styles.formInput}
+                  value={saveForm.name}
+                />
+
+                <Text style={styles.fieldLabel}>설명</Text>
+                <TextInput
+                  accessibilityLabel="코스 설명"
+                  maxLength={2_000}
+                  multiline
+                  onChangeText={(description) => setSaveForm((current) => current ? { ...current, description } : current)}
+                  placeholder="코스 특징이나 주의할 점을 적어 주세요."
+                  style={[styles.formInput, styles.descriptionInput]}
+                  textAlignVertical="top"
+                  value={saveForm.description}
+                />
+
+                <Text style={styles.fieldLabel}>난이도</Text>
+                <View style={styles.formChips}>
+                  {DIFFICULTIES.map((item) => (
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: saveForm.difficulty === item.value }}
+                      key={item.value}
+                      onPress={() => setSaveForm((current) => current ? { ...current, difficulty: item.value } : current)}
+                      style={[styles.formChip, saveForm.difficulty === item.value && styles.formChipActive]}
+                    >
+                      <Text style={[styles.formChipText, saveForm.difficulty === item.value && styles.formChipTextActive]}>{item.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>공개 범위</Text>
+                <View style={styles.formChips}>
+                  {VISIBILITIES.map((item) => (
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: saveForm.visibility === item.value }}
+                      key={item.value}
+                      onPress={() => setSaveForm((current) => current ? { ...current, visibility: item.value } : current)}
+                      style={[styles.formChip, saveForm.visibility === item.value && styles.formChipActive]}
+                    >
+                      <Text style={[styles.formChipText, saveForm.visibility === item.value && styles.formChipTextActive]}>{item.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.fieldHint}>
+                  {saveForm.visibility === 'public' ? '모든 사용자가 볼 수 있으며 피드에 표시됩니다.' : saveForm.visibility === 'draft' ? '임시저장 목록에서 이어서 편집할 수 있습니다.' : '본인만 볼 수 있습니다.'}
+                </Text>
+
+                <Text style={styles.fieldLabel}>태그</Text>
+                <TextInput
+                  accessibilityLabel="코스 태그"
+                  autoCapitalize="none"
+                  onChangeText={(tagsText) => setSaveForm((current) => current ? { ...current, tagsText } : current)}
+                  placeholder="한강, 야간, 초보 (쉼표로 구분)"
+                  style={styles.formInput}
+                  value={saveForm.tagsText}
+                />
+              </ScrollView>
+
+              <View style={styles.modalActions}>
+                <Pressable disabled={saving} onPress={() => setSaveForm(null)} style={styles.cancelButton}>
+                  <Text style={styles.cancelButtonText}>취소</Text>
+                </Pressable>
+                <Pressable accessibilityState={{ disabled: saving }} disabled={saving} onPress={() => void saveRoute()} style={[styles.saveButton, saving && styles.disabled]}>
+                  {saving ? <ActivityIndicator color="white" /> : <Text style={styles.saveButtonText}>저장하기</Text>}
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -360,4 +504,26 @@ const styles = StyleSheet.create({
   secondaryButton: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { color: colors.primary, fontWeight: '700' },
   disabled: { opacity: 0.4 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(16, 37, 26, 0.42)' },
+  modalDismissArea: { flex: 1 },
+  modalSheet: { maxHeight: '88%', backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20 },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  modalEyebrow: { color: colors.primary, fontSize: 12, fontWeight: '700' },
+  modalTitle: { color: colors.ink, fontSize: 22, fontWeight: '800', marginTop: 2 },
+  closeButton: { paddingHorizontal: 12, paddingVertical: 8 },
+  closeButtonText: { color: colors.muted, fontWeight: '700' },
+  fieldLabel: { color: colors.ink, fontSize: 13, fontWeight: '700', marginTop: 14, marginBottom: 7 },
+  fieldHint: { color: colors.muted, fontSize: 12, marginTop: 7, lineHeight: 17 },
+  formInput: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 13, backgroundColor: colors.background, paddingHorizontal: 13, color: colors.ink },
+  descriptionInput: { minHeight: 88, paddingTop: 12, paddingBottom: 12 },
+  formChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  formChip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
+  formChipActive: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  formChipText: { color: colors.muted, fontWeight: '600' },
+  formChipTextActive: { color: colors.primary, fontWeight: '800' },
+  modalActions: { flexDirection: 'row', gap: 10, paddingTop: 18 },
+  cancelButton: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  cancelButtonText: { color: colors.ink, fontWeight: '700' },
+  saveButton: { flex: 2, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  saveButtonText: { color: 'white', fontWeight: '800' },
 });
