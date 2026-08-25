@@ -18,6 +18,12 @@ export async function listSavedRoutes() {
   return (data ?? []) as CommunityRoute[];
 }
 
+export async function listMyRoutes() {
+  const { data, error } = await supabase.from('my_routes').select('*').order('updated_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as CommunityRoute[];
+}
+
 export async function toggleBookmark(routeId: string) {
   const { error } = await supabase.rpc('toggle_bookmark', { target_route_id: routeId });
   if (error) throw error;

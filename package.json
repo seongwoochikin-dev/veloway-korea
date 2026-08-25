@@ -18,11 +18,17 @@
     "valhalla:download": "node scripts/valhalla-data.mjs --download",
     "valhalla:smoke": "node scripts/valhalla-smoke.mjs",
     "review:claude": "node scripts/claude-review.mjs",
+    "supabase:start": "supabase start --network-id ridekorea-local --yes",
+    "supabase:stop": "supabase stop",
+    "supabase:reset": "supabase db reset --local --network-id ridekorea-local",
+    "supabase:test": "supabase test db --local --network-id ridekorea-local",
+    "supabase:advisors": "supabase db advisors --local --type all --level warn --fail-on error",
     "verify": "pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "4.1.11",
     "@types/node": "26.2.0",
+    "@vitest/coverage-v8": "4.1.11",
+    "supabase": "2.115.0",
     "tsx": "4.23.12",
     "typescript": "7.0.2",
     "vitest": "4.1.11"

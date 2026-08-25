@@ -12,5 +12,6 @@ coverage/
 reviews/*.json
 infra/valhalla/data/
 supabase/.temp/
+supabase/.branches/
 apps/mobile/android/
 apps/mobile/ios/

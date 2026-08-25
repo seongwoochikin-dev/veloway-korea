@@ -39,11 +39,19 @@ adb reverse tcp:4100 tcp:4100
 Supabase CLI와 Docker가 설치된 환경에서는 다음 순서로 로컬 DB를 검증합니다.
 
 ```bash
-supabase start
-supabase db reset
-supabase test db
-supabase db advisors
+# 최초 1회: 로컬 Supabase 포트를 127.0.0.1에만 바인딩하는 전용 네트워크
+docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 ridekorea-local
+
+pnpm supabase:start
+pnpm supabase:reset
+pnpm supabase:test
+pnpm supabase:advisors
 ```
+
+Android 에뮬레이터가 로컬 API에 접근하도록 `adb reverse tcp:54321 tcp:54321`을 실행하고,
+`apps/mobile/.env.local`에는 `EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321`과
+`supabase status -o env`에 표시되는 `PUBLISHABLE_KEY`만 설정합니다. `SECRET_KEY`나
+`SERVICE_ROLE_KEY`는 모바일 환경 파일에 넣지 않습니다.
 
 계정 삭제 Edge Function에는 서버 전용 `SUPABASE_SECRET_KEY`와 `SUPABASE_PUBLISHABLE_KEY`를 설정하고 JWT 검증을 켠 상태로 배포합니다. 두 값은 모바일이나 `NEXT_PUBLIC_` 환경에 넣지 않습니다.
 
