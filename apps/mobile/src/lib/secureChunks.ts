@@ -1,4 +1,23 @@
 const DEFAULT_CHUNK_SIZE_BYTES = 1800;
+const MAX_SOURCE_KEY_CODE_POINTS = 128;
+
+function encodeSecureStoreKey(key: string): string {
+  const characters = Array.from(key);
+  if (characters.length > MAX_SOURCE_KEY_CODE_POINTS) {
+    throw new RangeError(`SecureStore keys must not exceed ${MAX_SOURCE_KEY_CODE_POINTS} code points`);
+  }
+  const encoded = characters.map((character) => (character.codePointAt(0) ?? 0).toString(36)).join('.');
+  return `ridekr.${encoded || 'empty'}`;
+}
+
+export function secureStoreMetadataKey(key: string): string {
+  return `${encodeSecureStoreKey(key)}.chunks`;
+}
+
+export function secureStoreChunkKey(key: string, index: number): string {
+  if (!Number.isInteger(index) || index < 0) throw new RangeError('index must be a non-negative integer');
+  return `${encodeSecureStoreKey(key)}.${index}`;
+}
 
 function utf8Bytes(character: string): number {
   const codePoint = character.codePointAt(0) ?? 0;

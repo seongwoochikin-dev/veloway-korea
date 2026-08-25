@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { splitUtf8, utf8ByteLength } from './secureChunks';
+import {
+  secureStoreChunkKey,
+  secureStoreMetadataKey,
+  splitUtf8,
+  utf8ByteLength,
+} from './secureChunks';
+
+describe('SecureStore keys', () => {
+  it('encodes application and Supabase keys using Android-compatible characters', () => {
+    const sourceKeys = ['veloway:route-draft:v1', 'sb-project-auth-token', '한강🚲', ''];
+    const generatedKeys = sourceKeys.flatMap((key) => [
+      secureStoreMetadataKey(key),
+      secureStoreChunkKey(key, 0),
+    ]);
+
+    expect(generatedKeys.every((key) => key.length > 0 && /^[A-Za-z0-9._-]+$/.test(key))).toBe(true);
+    expect(new Set(generatedKeys).size).toBe(generatedKeys.length);
+  });
+
+  it('rejects invalid chunk indexes', () => {
+    expect(() => secureStoreChunkKey('draft', -1)).toThrow(RangeError);
+    expect(() => secureStoreChunkKey('draft', 0.5)).toThrow(RangeError);
+  });
+
+  it('rejects source keys above the supported code-point count', () => {
+    expect(() => secureStoreMetadataKey('a'.repeat(129))).toThrow(RangeError);
+  });
+});
 
 describe('splitUtf8', () => {
   it('round trips Korean and supplementary Unicode without splitting code points', () => {
