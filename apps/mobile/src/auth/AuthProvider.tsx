@@ -1,8 +1,14 @@
 import type { Session } from '@supabase/supabase-js';
-import * as Linking from 'expo-linking';
+import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { isSupabaseConfigured, secureStoreAdapter, supabase } from '@/lib/supabase';
+import {
+  OAUTH_REDIRECT_PATH,
+  OAUTH_REDIRECT_SCHEME,
+  OAuthCallbackError,
+  parseOAuthCallback,
+} from './oauthCallback';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -42,7 +48,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       loading,
       async signIn(provider) {
         if (!isSupabaseConfigured) throw new Error('Supabase 환경 변수가 설정되지 않았습니다.');
-        const redirectTo = Linking.createURL('auth/callback');
+        const redirectTo = makeRedirectUri({
+          scheme: OAUTH_REDIRECT_SCHEME,
+          path: OAUTH_REDIRECT_PATH,
+        });
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider,
           options: { redirectTo, skipBrowserRedirect: true },
@@ -50,17 +59,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (error) throw error;
         if (!data.url) throw new Error('로그인 URL을 만들지 못했습니다.');
         const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-        if (result.type !== 'success') return;
-        const parsed = Linking.parse(result.url);
-        const fragment = new URLSearchParams(result.url.split('#', 2)[1] ?? '');
-        const authError = typeof parsed.queryParams?.error_description === 'string'
-          ? parsed.queryParams.error_description
-          : typeof parsed.queryParams?.error === 'string'
-            ? parsed.queryParams.error
-            : fragment.get('error_description') ?? fragment.get('error');
-        if (authError) throw new Error(authError);
-        const code = typeof parsed.queryParams?.code === 'string' ? parsed.queryParams.code : null;
-        if (!code) throw new Error('인증 코드를 받지 못했습니다.');
+        if (result.type !== 'success') {
+          console.info('OAuth session ended without a callback.', { provider, resultType: result.type });
+          return;
+        }
+        let code: string;
+        try {
+          ({ code } = parseOAuthCallback(result.url, redirectTo));
+        } catch (callbackError) {
+          const reason = callbackError instanceof OAuthCallbackError ? callbackError.reason : 'unknown';
+          const context = {
+            provider,
+            reason,
+          };
+          if (reason === 'access_denied') {
+            console.info('OAuth session was cancelled by the user.', context);
+            return;
+          }
+          console.warn('OAuth callback rejected.', context);
+          throw callbackError;
+        }
         const exchange = await supabase.auth.exchangeCodeForSession(code);
         if (exchange.error) throw exchange.error;
       },

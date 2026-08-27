@@ -1,9 +1,10 @@
 import type { ExpoConfig } from 'expo/config';
+import appConstants from './app.constants.json';
 
 const config: ExpoConfig = {
   name: 'RideKorea',
   slug: 'veloway-korea',
-  scheme: 'veloway',
+  scheme: appConstants.scheme,
   version: '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'light',

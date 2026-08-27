@@ -1,0 +1,4 @@
+{
+  "scheme": "veloway",
+  "oauthRedirectPath": "auth/callback"
+}
