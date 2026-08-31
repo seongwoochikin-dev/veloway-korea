@@ -1,20 +1,25 @@
 import type { ExpoConfig } from 'expo/config';
 import appConstants from './app.constants.json';
 
+const isE2E = process.env.RIDEKOREA_E2E === 'true';
+const buildProfile = process.env.EAS_BUILD_PROFILE;
+if (isE2E && buildProfile !== undefined && buildProfile !== 'e2e') {
+  throw new Error('RIDEKOREA_E2E는 로컬 또는 e2e 빌드 프로필에서만 사용할 수 있습니다.');
+}
+
 const config: ExpoConfig = {
-  name: 'RideKorea',
+  name: isE2E ? 'RideKorea E2E' : 'RideKorea',
   slug: 'veloway-korea',
   scheme: appConstants.scheme,
   version: '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
-  newArchEnabled: true,
   ios: {
     supportsTablet: false,
-    bundleIdentifier: 'kr.co.ridekr.app',
+    bundleIdentifier: isE2E ? 'kr.co.ridekr.app.e2e' : 'kr.co.ridekr.app',
   },
   android: {
-    package: 'kr.co.ridekr.app',
+    package: isE2E ? 'kr.co.ridekr.app.e2e' : 'kr.co.ridekr.app',
     adaptiveIcon: { backgroundColor: '#DDF7E8' },
   },
   plugins: [
@@ -25,7 +30,14 @@ const config: ExpoConfig = {
     ],
     [
       'expo-build-properties',
-      { android: { extraMavenRepos: ['https://repository.map.naver.com/archive/maven'] } },
+      {
+        android: {
+          extraMavenRepos: ['https://repository.map.naver.com/archive/maven'],
+          // Local Supabase and the deterministic routing fixture use adb-reversed
+          // HTTP ports. Preview/production profiles cannot enable E2E mode.
+          usesCleartextTraffic: isE2E,
+        },
+      },
     ],
     [
       'expo-location',
@@ -34,6 +46,7 @@ const config: ExpoConfig = {
       },
     ],
   ],
+  extra: { e2e: isE2E },
   experiments: { typedRoutes: true },
 };
 

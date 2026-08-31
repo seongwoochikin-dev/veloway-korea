@@ -1,0 +1,27 @@
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: route-designer-screen
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 10000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,45%
+- tapOn:
+    point: 70%,55%
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- tapOn:
+    id: route-gpx-share
+- assertVisible: "Sharing.*|Share with.*|공유.*"
+- pressKey: Back

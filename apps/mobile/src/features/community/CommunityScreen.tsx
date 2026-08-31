@@ -19,12 +19,12 @@ export function CommunityScreen() {
     ]);
   };
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <SafeAreaView style={styles.screen} edges={['top']} testID="community-screen">
       <View style={styles.header}>
         <View><Text style={styles.eyebrow}>COMMUNITY</Text><Text style={styles.title}>라이더 코스</Text></View>
         <View style={styles.sort}>
           {(['latest', 'popular'] as const).map((value) => (
-            <Pressable key={value} onPress={() => setSort(value)} style={[styles.sortButton, sort === value && styles.sortActive]}>
+            <Pressable key={value} onPress={() => setSort(value)} style={[styles.sortButton, sort === value && styles.sortActive]} testID={`community-sort-${value}`}>
               <Text style={sort === value ? styles.sortTextActive : styles.sortText}>{value === 'latest' ? '최신' : '인기'}</Text>
             </Pressable>
           ))}

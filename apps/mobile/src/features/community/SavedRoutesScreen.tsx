@@ -23,7 +23,7 @@ export function SavedRoutesScreen() {
   }, []));
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <SafeAreaView style={styles.screen} edges={['top']} testID="saved-routes-screen">
       <View style={styles.header}>
         <View>
           <Text style={styles.eyebrow}>MY RIDES</Text>
@@ -35,6 +35,7 @@ export function SavedRoutesScreen() {
             accessibilityState={{ selected: section === 'mine' }}
             onPress={() => setSection('mine')}
             style={[styles.sectionButton, section === 'mine' && styles.sectionActive]}
+            testID="saved-section-mine"
           >
             <Text style={section === 'mine' ? styles.sectionTextActive : styles.sectionText}>내 코스</Text>
           </Pressable>
@@ -43,6 +44,7 @@ export function SavedRoutesScreen() {
             accessibilityState={{ selected: section === 'bookmarks' }}
             onPress={() => setSection('bookmarks')}
             style={[styles.sectionButton, section === 'bookmarks' && styles.sectionActive]}
+            testID="saved-section-bookmarks"
           >
             <Text style={section === 'bookmarks' ? styles.sectionTextActive : styles.sectionText}>북마크</Text>
           </Pressable>
@@ -60,7 +62,7 @@ export function SavedRoutesScreen() {
         <View style={styles.loginCard}>
           <Text style={styles.loginTitle}>로그인이 필요합니다</Text>
           <Text style={styles.loginDescription}>로그인하면 직접 만든 코스와 북마크를 모든 기기에서 확인할 수 있습니다.</Text>
-          <Pressable onPress={() => router.push('/(tabs)/profile')} style={styles.loginButton}>
+          <Pressable onPress={() => router.push('/(tabs)/profile')} style={styles.loginButton} testID="saved-login-link">
             <Text style={styles.loginButtonText}>로그인하러 가기</Text>
           </Pressable>
         </View>

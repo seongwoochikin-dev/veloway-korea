@@ -1,0 +1,88 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: profile-sign-in-e2e
+- extendedWaitUntil:
+    visible:
+      id: profile-sign-out
+    timeout: 15000
+- tapOn:
+    id: tab-design
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 10000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,45%
+- tapOn:
+    point: 70%,55%
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 15000
+- tapOn:
+    id: route-save-open
+- tapOn:
+    id: route-save-name
+- eraseText: 100
+- inputText: E2E created route
+- tapOn: 공개
+- tapOn:
+    id: route-save-submit
+- assertVisible: 공개 코스로 저장했습니다.
+- tapOn: "확인|OK"
+- tapOn:
+    id: tab-saved
+- assertVisible:
+    id: saved-routes-screen
+- extendedWaitUntil:
+    visible: E2E created route
+    timeout: 15000
+- tapOn:
+    id: saved-section-bookmarks
+- tapOn:
+    id: tab-community
+- assertVisible:
+    id: community-screen
+- extendedWaitUntil:
+    visible:
+      id: route-card-0
+    timeout: 15000
+- assertVisible: E2E created route
+- assertVisible: E2E 한강 코스
+- tapOn:
+    id: route-like-1
+- assertVisible: 좋아요를 반영했습니다.
+- tapOn: "확인|OK"
+- tapOn:
+    id: route-bookmark-1
+- assertVisible: 저장 목록에 반영했습니다.
+- tapOn: "확인|OK"
+- tapOn:
+    id: route-report-1
+- tapOn: 위험한 경로
+- assertVisible: 신고를 접수했습니다.
+- tapOn: "확인|OK"
+- tapOn:
+    id: community-sort-popular
+- tapOn:
+    id: tab-saved
+- tapOn:
+    id: saved-section-bookmarks
+- extendedWaitUntil:
+    visible: E2E 한강 코스
+    timeout: 15000
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: profile-sign-out
+- assertVisible:
+    id: profile-sign-in-google

@@ -1,4 +1,4 @@
-# VeloWay Korea 아키텍처
+# RideKorea 아키텍처
 
 ```text
 Expo mobile ──publishable key/JWT──> Supabase Data API

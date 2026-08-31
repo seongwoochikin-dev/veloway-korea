@@ -35,7 +35,7 @@ function centerMap(coordinate: Coordinate) {
 }
 ```
 
-`Coordinate` 타입은 빌드 후 사라집니다. 서버가 `{ latitude: "서울" }`을 보내도 타입 선언만으로는 실행 중 차단되지 않습니다. 그래서 VeloWay는 외부 입력에 Zod 스키마를 사용합니다.
+`Coordinate` 타입은 빌드 후 사라집니다. 서버가 `{ latitude: "서울" }`을 보내도 타입 선언만으로는 실행 중 차단되지 않습니다. 그래서 RideKorea는 외부 입력에 Zod 스키마를 사용합니다.
 
 ```ts
 const result = coordinateSchema.safeParse(unknownInput);
@@ -201,4 +201,3 @@ apps/mobile/app/
 - props, state, effect의 차이를 현재 코드 예로 설명합니다.
 - `RouteRequest`와 `RouteCandidate` 타입을 읽고 샘플 객체를 작성합니다.
 - 작은 React Native 화면을 만들고 로딩·성공·오류 상태를 표현합니다.
-

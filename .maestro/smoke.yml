@@ -1,0 +1,24 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: route-designer-screen
+- tapOn:
+    id: tab-community
+- assertVisible:
+    id: community-screen
+- tapOn:
+    id: tab-saved
+- assertVisible:
+    id: saved-routes-screen
+- assertVisible:
+    id: saved-login-link
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: profile-screen
+- tapOn:
+    id: tab-design
+- assertVisible:
+    id: route-designer-screen

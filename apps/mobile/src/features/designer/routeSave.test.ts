@@ -86,4 +86,16 @@ describe('route save form', () => {
       stats: candidate,
     });
   });
+
+  it('preserves draft visibility in the RPC payload', () => {
+    const validation = validateRouteSaveForm({ ...validForm, visibility: 'draft' });
+    if (!validation.ok) throw new Error(validation.message);
+
+    expect(buildSaveRoutePayload({
+      form: validation.value,
+      candidate,
+      preset: 'balanced',
+      waypoints: [{ latitude: 37.56, longitude: 126.97 }, { latitude: 37.54, longitude: 127.04 }],
+    }).visibility).toBe('draft');
+  });
 });

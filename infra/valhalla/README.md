@@ -72,7 +72,7 @@ pnpm --filter @veloway/routing-gateway dev:valhalla
 
 ```bash
 adb reverse tcp:4100 tcp:4100
-pnpm --filter @veloway/mobile start
+pnpm --filter @veloway/mobile dev
 ```
 
 앱에서 출발점과 도착점을 찍고 `추천 코스 찾기`를 누릅니다. 화면에 표시되는 후보는 `routing-gateway → Valhalla`를 거친 실제 OSM 경로입니다.

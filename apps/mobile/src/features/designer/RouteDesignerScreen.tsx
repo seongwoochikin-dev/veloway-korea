@@ -73,6 +73,7 @@ export function RouteDesignerScreen() {
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
   const [saveForm, setSaveForm] = useState<RouteSaveForm | null>(null);
   const [saving, setSaving] = useState(false);
+  const [gatewayState, setGatewayState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const { session } = useAuth();
   const provider = useMemo(() => new GatewayRoutingProvider(), []);
   const adapter = useMemo(
@@ -85,6 +86,24 @@ export function RouteDesignerScreen() {
   );
   const selectedCandidate = candidates[selected];
   const selectedIsMock = selectedCandidate ? isMockCandidate(selectedCandidate) : false;
+
+  const checkGateway = useCallback(async () => {
+    setGatewayState('checking');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4_000);
+    try {
+      await provider.health(controller.signal);
+      setGatewayState('ready');
+    } catch {
+      setGatewayState('unavailable');
+    } finally {
+      clearTimeout(timeout);
+    }
+  }, [provider]);
+
+  useEffect(() => {
+    void checkGateway();
+  }, [checkGateway]);
 
   useEffect(() => {
     void secureStoreAdapter.getItem(DRAFT_KEY).then((value) => {
@@ -146,6 +165,7 @@ export function RouteDesignerScreen() {
   }, [adapter, candidates, selected]);
 
   const calculateRoute = useCallback(async () => {
+    if (gatewayState !== 'ready') return Alert.alert('라우팅 서버 연결 필요', '서버 상태를 확인하고 다시 시도해 주세요.');
     if (waypoints.length < 2) return Alert.alert('경유점 필요', '지도에서 출발점과 도착점을 찍어 주세요.');
     setLoading(true);
     try {
@@ -157,7 +177,7 @@ export function RouteDesignerScreen() {
     } finally {
       setLoading(false);
     }
-  }, [preset, provider, waypoints]);
+  }, [gatewayState, preset, provider, waypoints]);
 
   const locateMe = useCallback(async () => {
     try {
@@ -190,8 +210,8 @@ export function RouteDesignerScreen() {
       return Alert.alert('개발용 경로', '모의 경로는 GPX로 공유할 수 없습니다.');
     }
     if (!(await Sharing.isAvailableAsync())) return Alert.alert('공유 불가', '이 기기에서는 파일 공유를 지원하지 않습니다.');
-    const uri = `${FileSystem.cacheDirectory}veloway-route-${candidate.id}.gpx`;
-    await FileSystem.writeAsStringAsync(uri, serializeGpx('VeloWay 코스', candidate));
+    const uri = `${FileSystem.cacheDirectory}ridekorea-route-${candidate.id}.gpx`;
+    await FileSystem.writeAsStringAsync(uri, serializeGpx('RideKorea 코스', candidate));
     await Sharing.shareAsync(uri, { mimeType: 'application/gpx+xml', UTI: 'com.topografix.gpx' });
   }, [candidates, selected]);
 
@@ -239,13 +259,13 @@ export function RouteDesignerScreen() {
   }, [candidates, preset, saveForm, saving, selected, session, waypoints]);
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <SafeAreaView style={styles.screen} edges={['top']} testID="route-designer-screen">
       <View style={styles.header}>
         <View>
           <Text style={styles.eyebrow}>수도권 자전거 코스</Text>
           <Text style={styles.title}>어디로 달려볼까요?</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={locateMe} style={styles.roundButton}>
+        <Pressable accessibilityRole="button" onPress={locateMe} style={styles.roundButton} testID="route-locate">
           <Text style={styles.roundButtonText}>현위치</Text>
         </Pressable>
       </View>
@@ -260,13 +280,14 @@ export function RouteDesignerScreen() {
             placeholder="주소 또는 장소 검색"
             returnKeyType="search"
             style={styles.searchInput}
+            testID="route-search-input"
           />
-          <Pressable onPress={() => void submitSearch()} style={styles.searchButton}><Text style={styles.searchButtonText}>검색</Text></Pressable>
+          <Pressable onPress={() => void submitSearch()} style={styles.searchButton} testID="route-search-submit"><Text style={styles.searchButtonText}>검색</Text></Pressable>
         </View>
         {searchResults.length > 0 && (
           <View style={styles.searchResults}>
             {searchResults.slice(0, 4).map((result) => (
-              <Pressable key={result.id} onPress={() => chooseSearchResult(result)} style={styles.searchResult}>
+              <Pressable key={result.id} onPress={() => chooseSearchResult(result)} style={styles.searchResult} testID={`route-search-result-${result.id}`}>
                 <Text numberOfLines={1} style={styles.searchResultTitle}>{result.title}</Text>
                 {!!result.subtitle && <Text numberOfLines={1} style={styles.searchResultSubtitle}>{result.subtitle}</Text>}
               </Pressable>
@@ -281,13 +302,14 @@ export function RouteDesignerScreen() {
           markers={markers}
           polylines={polylines}
           onMapPress={(coordinate) => listeners.current.forEach((listener) => listener(coordinate))}
+          testID="route-map"
         />
         <View style={styles.hint}><Text style={styles.hintText}>지도를 눌러 출발·경유·도착점을 추가하세요</Text></View>
         <View style={styles.mapActions}>
-          <Pressable onPress={() => { setWaypoints((current) => current.slice(0, -1)); setCandidates([]); }} style={styles.mapAction}>
+          <Pressable onPress={() => { setWaypoints((current) => current.slice(0, -1)); setCandidates([]); }} style={styles.mapAction} testID="route-undo">
             <Text>실행 취소</Text>
           </Pressable>
-          <Pressable onPress={() => { setWaypoints([]); setCandidates([]); void secureStoreAdapter.removeItem(DRAFT_KEY); }} style={styles.mapAction}>
+          <Pressable onPress={() => { setWaypoints([]); setCandidates([]); void secureStoreAdapter.removeItem(DRAFT_KEY); }} style={styles.mapAction} testID="route-reset">
             <Text>초기화</Text>
           </Pressable>
         </View>
@@ -297,12 +319,12 @@ export function RouteDesignerScreen() {
         {waypoints.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.waypoints}>
             {waypoints.map((_waypoint, index) => (
-              <Pressable key={index} onPress={() => setSelectedWaypoint(index)} style={[styles.waypoint, selectedWaypoint === index && styles.waypointActive]}>
+              <Pressable key={index} onPress={() => setSelectedWaypoint(index)} style={[styles.waypoint, selectedWaypoint === index && styles.waypointActive]} testID={`route-waypoint-${index}`}>
                 <Text style={selectedWaypoint === index ? styles.waypointTextActive : styles.waypointText}>{index === 0 ? '출발' : index === waypoints.length - 1 ? '도착' : `경유 ${index}`}</Text>
               </Pressable>
             ))}
             {selectedWaypoint !== null && (
-              <Pressable onPress={() => { setWaypoints((current) => current.filter((_item, index) => index !== selectedWaypoint)); setSelectedWaypoint(null); setCandidates([]); }} style={styles.deleteWaypoint}>
+              <Pressable onPress={() => { setWaypoints((current) => current.filter((_item, index) => index !== selectedWaypoint)); setSelectedWaypoint(null); setCandidates([]); }} style={styles.deleteWaypoint} testID="route-waypoint-delete">
                 <Text style={{ color: colors.danger }}>선택 삭제</Text>
               </Pressable>
             )}
@@ -314,11 +336,25 @@ export function RouteDesignerScreen() {
               key={item.value}
               onPress={() => setPreset(item.value)}
               style={[styles.chip, preset === item.value && styles.chipActive]}
+              testID={`route-preset-${item.value}`}
             >
               <Text style={[styles.chipText, preset === item.value && styles.chipTextActive]}>{item.label}</Text>
             </Pressable>
           ))}
         </ScrollView>
+        {gatewayState !== 'ready' && (
+          <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.gatewayBanner} testID="route-gateway-status">
+            <View style={styles.gatewayTextArea}>
+              <Text style={styles.gatewayTitle}>{gatewayState === 'checking' ? '라우팅 서버 확인 중' : '라우팅 서버 연결 필요'}</Text>
+              <Text style={styles.gatewayMessage}>{gatewayState === 'checking' ? '경로 계산 기능을 준비하고 있습니다.' : '서버를 실행한 뒤 다시 시도해 주세요.'}</Text>
+            </View>
+            {gatewayState === 'unavailable' && (
+              <Pressable accessibilityRole="button" onPress={() => void checkGateway()} style={styles.gatewayRetry} testID="route-gateway-retry">
+                <Text style={styles.gatewayRetryText}>재시도</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         {!!selectedCandidate?.warnings.length && (
           <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.warningBanner}>
             <Text style={styles.warningBannerText}>{selectedCandidate.warnings.join('\n')}</Text>
@@ -327,7 +363,7 @@ export function RouteDesignerScreen() {
         {candidates.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
             {candidates.map((candidate, index) => (
-              <Pressable key={candidate.id} onPress={() => setSelected(index)} style={[styles.candidate, selected === index && styles.candidateActive]}>
+              <Pressable key={candidate.id} onPress={() => setSelected(index)} style={[styles.candidate, selected === index && styles.candidateActive]} testID={`route-candidate-${index}`}>
                 <Text style={styles.candidateTitle}>대안 {index + 1}</Text>
                 <Text style={styles.metric}>{formatDistance(candidate.distanceMeters)} · {formatDuration(candidate.durationSeconds)}</Text>
                 <Text style={styles.meta}>상승 {candidate.ascentMeters}m · 안전 {candidate.safetyScore}점</Text>
@@ -343,9 +379,9 @@ export function RouteDesignerScreen() {
           <Text style={styles.count}>{waypoints.length}/12 지점 선택됨</Text>
         )}
         <View style={styles.bottomActions}>
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={exportGpx} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={openSaveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]}><Text style={styles.secondaryText}>저장</Text></Pressable>}
-          <Pressable disabled={loading || waypoints.length < 2} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2) && styles.disabled]}>
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={exportGpx} style={[styles.secondaryButton, selectedIsMock && styles.disabled]} testID="route-gpx-share"><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={openSaveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]} testID="route-save-open"><Text style={styles.secondaryText}>저장</Text></Pressable>}
+          <Pressable accessibilityState={{ disabled: loading || waypoints.length < 2 || gatewayState !== 'ready' }} disabled={loading || waypoints.length < 2 || gatewayState !== 'ready'} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2 || gatewayState !== 'ready') && styles.disabled]} testID="route-calculate">
             {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
           </Pressable>
         </View>
@@ -380,6 +416,7 @@ export function RouteDesignerScreen() {
                   onChangeText={(name) => setSaveForm((current) => current ? { ...current, name } : current)}
                   placeholder="예: 한강 야간 라이딩"
                   style={styles.formInput}
+                  testID="route-save-name"
                   value={saveForm.name}
                 />
 
@@ -393,6 +430,7 @@ export function RouteDesignerScreen() {
                   style={[styles.formInput, styles.descriptionInput]}
                   textAlignVertical="top"
                   value={saveForm.description}
+                  testID="route-save-description"
                 />
 
                 <Text style={styles.fieldLabel}>난이도</Text>
@@ -443,7 +481,7 @@ export function RouteDesignerScreen() {
                 <Pressable disabled={saving} onPress={() => setSaveForm(null)} style={styles.cancelButton}>
                   <Text style={styles.cancelButtonText}>취소</Text>
                 </Pressable>
-                <Pressable accessibilityState={{ disabled: saving }} disabled={saving} onPress={() => void saveRoute()} style={[styles.saveButton, saving && styles.disabled]}>
+                <Pressable accessibilityState={{ disabled: saving }} disabled={saving} onPress={() => void saveRoute()} style={[styles.saveButton, saving && styles.disabled]} testID="route-save-submit">
                   {saving ? <ActivityIndicator color="white" /> : <Text style={styles.saveButtonText}>저장하기</Text>}
                 </Pressable>
               </View>
@@ -498,6 +536,12 @@ const styles = StyleSheet.create({
   warning: { color: colors.warning, fontSize: 11, marginTop: 6 },
   warningBanner: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, backgroundColor: '#FFF4D6', paddingHorizontal: 12, paddingVertical: 9 },
   warningBannerText: { color: '#8A5200', fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  gatewayBanner: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: '#E7C47A', backgroundColor: '#FFF8E7', paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  gatewayTextArea: { flex: 1 },
+  gatewayTitle: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  gatewayMessage: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  gatewayRetry: { borderRadius: 10, backgroundColor: colors.ink, paddingHorizontal: 12, paddingVertical: 8 },
+  gatewayRetryText: { color: 'white', fontSize: 12, fontWeight: '800' },
   bottomActions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 13 },
   primaryButton: { flex: 2, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: 'white', fontWeight: '800' },

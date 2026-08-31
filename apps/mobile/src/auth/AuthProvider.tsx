@@ -1,8 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
+import Constants from 'expo-constants';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { isSupabaseConfigured, secureStoreAdapter, supabase } from '@/lib/supabase';
+import { isE2EFeatureEnabled } from '@/config/e2eBuild';
 import {
   OAUTH_REDIRECT_PATH,
   OAUTH_REDIRECT_SCHEME,
@@ -16,8 +18,14 @@ type AuthContextValue = {
   session: Session | null;
   loading: boolean;
   signIn: (provider: 'google' | 'apple') => Promise<void>;
+  signInForE2E: () => Promise<void>;
   signOut: () => Promise<void>;
 };
+
+export const isE2EAuthEnabled = isE2EFeatureEnabled(
+  process.env.EXPO_PUBLIC_E2E_MODE,
+  Constants.expoConfig?.extra?.e2e,
+);
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -81,6 +89,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         }
         const exchange = await supabase.auth.exchangeCodeForSession(code);
         if (exchange.error) throw exchange.error;
+      },
+      async signInForE2E() {
+        if (!isE2EAuthEnabled) throw new Error('E2E 인증은 전용 테스트 빌드에서만 사용할 수 있습니다.');
+        const email = process.env.EXPO_PUBLIC_E2E_EMAIL;
+        const password = process.env.EXPO_PUBLIC_E2E_PASSWORD;
+        if (!email || !password) throw new Error('E2E 테스트 계정 환경 변수가 없습니다.');
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
       },
       async signOut() {
         if (!isSupabaseConfigured) {

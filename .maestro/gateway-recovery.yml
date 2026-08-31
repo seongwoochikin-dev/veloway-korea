@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- tapOn:
+    id: route-gateway-retry
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 10000

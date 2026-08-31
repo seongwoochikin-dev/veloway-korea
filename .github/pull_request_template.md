@@ -4,15 +4,16 @@
 
 ## 검증
 
-- [ ] `pnpm typecheck`
-- [ ] `pnpm test`
-- [ ] `pnpm build`
+- [ ] `pnpm verify:full`
+- [ ] 기능 테스트 매트릭스에 새 동작·정상·실패·경계 검증 근거 추가
+- [ ] Android Maestro E2E 또는 변경과 무관한 근거 기록
 - [ ] 관련 iOS 개발 빌드 확인
 - [ ] 관련 Android 개발 빌드 확인
 
 ## Claude CLI 리뷰
 
 - 기준 커밋:
+- diff 해시/캐시 상태:
 - 판정:
 - P0/P1 미해결: 0
 - 반영 또는 반박 근거:

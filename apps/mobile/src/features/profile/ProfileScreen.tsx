@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAuth } from '@/auth/AuthProvider';
+import { isE2EAuthEnabled, useAuth } from '@/auth/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/theme';
 
 export function ProfileScreen() {
-  const { session, loading, signIn, signOut } = useAuth();
+  const { session, loading, signIn, signInForE2E, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -27,22 +27,27 @@ export function ProfileScreen() {
     ]);
   };
   return (
-    <SafeAreaView style={styles.screen} edges={['top']}>
+    <SafeAreaView style={styles.screen} edges={['top']} testID="profile-screen">
       <Text style={styles.title}>내 정보</Text>
       <View style={styles.card}>
         {loading || busy ? <ActivityIndicator color={colors.primary} /> : session ? (
           <>
-            <Text style={styles.name}>{session.user.email ?? 'VeloWay 라이더'}</Text>
+            <Text style={styles.name}>{session.user.email ?? 'RideKorea 라이더'}</Text>
             <Text style={styles.description}>내 코스와 북마크가 안전하게 동기화됩니다.</Text>
-            <Pressable onPress={() => void run(signOut)} style={styles.secondary}><Text style={styles.secondaryText}>로그아웃</Text></Pressable>
-            <Pressable onPress={confirmDelete} style={styles.delete}><Text style={styles.deleteText}>계정 삭제</Text></Pressable>
+            <Pressable onPress={() => void run(signOut)} style={styles.secondary} testID="profile-sign-out"><Text style={styles.secondaryText}>로그아웃</Text></Pressable>
+            <Pressable onPress={confirmDelete} style={styles.delete} testID="profile-delete-account"><Text style={styles.deleteText}>계정 삭제</Text></Pressable>
           </>
         ) : (
           <>
             <Text style={styles.name}>라이딩 기록을 이어가세요</Text>
             <Text style={styles.description}>Google 또는 Apple 계정으로 로그인할 수 있습니다.</Text>
-            <Pressable onPress={() => void run(() => signIn('google'))} style={styles.primary}><Text style={styles.primaryText}>Google로 계속</Text></Pressable>
-            <Pressable onPress={() => void run(() => signIn('apple'))} style={styles.apple}><Text style={styles.appleText}>Apple로 계속</Text></Pressable>
+            <Pressable onPress={() => void run(() => signIn('google'))} style={styles.primary} testID="profile-sign-in-google"><Text style={styles.primaryText}>Google로 계속</Text></Pressable>
+            <Pressable onPress={() => void run(() => signIn('apple'))} style={styles.apple} testID="profile-sign-in-apple"><Text style={styles.appleText}>Apple로 계속</Text></Pressable>
+            {isE2EAuthEnabled && (
+              <Pressable onPress={() => void run(signInForE2E)} style={styles.e2e} testID="profile-sign-in-e2e">
+                <Text style={styles.e2eText}>로컬 테스트 계정으로 로그인</Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>
@@ -61,6 +66,8 @@ const styles = StyleSheet.create({
   primaryText: { color: 'white', fontWeight: '800' },
   apple: { backgroundColor: '#111', borderRadius: 13, padding: 14, alignItems: 'center' },
   appleText: { color: 'white', fontWeight: '800' },
+  e2e: { borderWidth: 1, borderColor: colors.warning, borderRadius: 13, padding: 14, alignItems: 'center' },
+  e2eText: { color: colors.warning, fontWeight: '800' },
   secondary: { borderWidth: 1, borderColor: colors.border, borderRadius: 13, padding: 14, alignItems: 'center' },
   secondaryText: { color: colors.ink, fontWeight: '700' },
   delete: { padding: 10, alignItems: 'center' },

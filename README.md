@@ -1,4 +1,4 @@
-# VeloWay Korea
+# RideKorea
 
 수도권 자전거 라이더를 위한 코스 설계·추천·공유 앱의 모노레포입니다.
 
@@ -15,17 +15,14 @@
 
 ## 로컬 시작
 
-Node.js 22 이상과 pnpm 11이 필요합니다.
+Node.js 22 이상, pnpm 11, Android SDK와 Docker가 필요합니다. 최초 설정과 장애 복구는 [앱 개발 실행 가이드](docs/learning-guide/12-app-development-run-guide.md)를 따르세요.
 
 ```bash
-cp .env.example .env
 pnpm install
-pnpm typecheck
-pnpm test
-pnpm --filter @veloway/routing-gateway dev
-pnpm --filter @veloway/mobile dev
-pnpm --filter @veloway/admin dev
+pnpm app:dev
 ```
+
+`app:dev`는 타입·테스트, 환경, 에뮬레이터, Valhalla, 게이트웨이와 실제 경로 canary를 통과한 뒤 RideKorea를 엽니다. 상태만 보려면 `pnpm app:status`, 종료하려면 `pnpm app:stop`을 사용합니다.
 
 Valhalla 그래프를 준비하기 전에는 개발 전용 모의 공급자로 앱→게이트웨이→지도 경로선 흐름을 확인할 수 있습니다. 반환 경로는 직선 기반 시각 테스트 데이터이며 실제 주행에 사용하면 안 됩니다.
 
@@ -74,6 +71,12 @@ REVIEW_TIER=critical REVIEW_INTENT="계정 삭제 경계 재검토" pnpm review:
 ```
 
 P0/P1은 수정 또는 근거 있는 반박 후 재검토해야 합니다. 최종 병합은 사람이 승인합니다.
+
+개발 실행 시에는 변경된 diff만 자동 검토하며 같은 diff는 캐시합니다. 병합 전 필수 검토는 다음 명령을 사용합니다.
+
+```bash
+pnpm review:claude:required
+```
 
 ## 출시 차단 조건
 

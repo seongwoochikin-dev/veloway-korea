@@ -82,6 +82,31 @@ export function primaryModelFromEnvelope(envelope) {
   )[0]?.[0] ?? null;
 }
 
+export function reviewResultFromEnvelope(envelope) {
+  let result = envelope?.result ?? envelope?.structured_output;
+  if (typeof result === 'string') {
+    const fenced = result.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? result;
+    try {
+      result = JSON.parse(fenced.trim());
+    } catch {
+      throw new Error('Claude review result is not valid JSON');
+    }
+  }
+  if (!result || typeof result !== 'object') throw new Error('Claude review result is missing');
+  if (!['pass', 'changes_requested'].includes(result.verdict)) throw new Error('Claude review verdict is invalid');
+  if (!Array.isArray(result.findings) || !Array.isArray(result.test_gaps) || typeof result.summary !== 'string') {
+    throw new Error('Claude review result does not match the contract');
+  }
+  for (const finding of result.findings) {
+    if (!['P0', 'P1', 'P2', 'P3'].includes(finding?.severity)) throw new Error('Claude review finding severity is invalid');
+  }
+  return result;
+}
+
+export function reviewBlocks(result) {
+  return result.verdict === 'changes_requested' || result.findings.some((finding) => ['P0', 'P1'].includes(finding.severity));
+}
+
 export function redactReviewDiff(diff) {
   return diff
     .replace(/(sb_(?:secret|publishable)_[A-Za-z0-9_-]+)/g, '[REDACTED_SUPABASE_KEY]')

@@ -4,6 +4,8 @@ import {
   modelMatches,
   primaryModelFromEnvelope,
   redactReviewDiff,
+  reviewBlocks,
+  reviewResultFromEnvelope,
   selectReviewProfile,
 } from './claude-review-routing.mjs';
 
@@ -110,5 +112,22 @@ describe('Claude review model routing', () => {
     expect(redacted).not.toContain('AKIAABCDEFGHIJKLMNOP');
     expect(redacted).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz');
     expect(redacted).not.toContain('secret-material');
+  });
+
+  it('parses the JSON verdict inside the Claude CLI envelope', () => {
+    const review = { verdict: 'pass', findings: [], test_gaps: [], summary: 'ok' };
+    expect(reviewResultFromEnvelope({ result: JSON.stringify(review) })).toEqual(review);
+    expect(reviewBlocks(review)).toBe(false);
+  });
+
+  it('blocks changes_requested and P0/P1 findings', () => {
+    const base = { verdict: 'pass', findings: [], test_gaps: [], summary: 'review' };
+    expect(reviewBlocks({ ...base, verdict: 'changes_requested' })).toBe(true);
+    expect(reviewBlocks({ ...base, findings: [{ severity: 'P1' }] })).toBe(true);
+  });
+
+  it('rejects malformed structured review output', () => {
+    expect(() => reviewResultFromEnvelope({ result: '{bad' })).toThrow(/valid JSON/);
+    expect(() => reviewResultFromEnvelope({ result: JSON.stringify({ verdict: 'pass' }) })).toThrow(/contract/);
   });
 });

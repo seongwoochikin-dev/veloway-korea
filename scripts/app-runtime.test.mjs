@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import {
+  parseAdbDevices,
+  parseEnvText,
+  parseLinuxProcessStartTime,
+  validateGatewayCanary,
+  validateGatewayHealth,
+  validateMobileEnvironment,
+} from './app-runtime.mjs';
+
+describe('RideKorea app runtime checks', () => {
+  it('parses env files without exposing comments or quotes', () => {
+    expect(parseEnvText("# comment\nA=one\nB='two'\nC=\"three\"\n")).toEqual({ A: 'one', B: 'two', C: 'three' });
+  });
+
+  it('requires configured public mobile values and a valid routing URL', () => {
+    expect(validateMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://project.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_example',
+    })).toMatchObject({ ok: true, routingUrl: 'http://localhost:4100' });
+    expect(validateMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'REPLACE_ME',
+      EXPO_PUBLIC_SUPABASE_URL: 'not-a-url',
+    }).ok).toBe(false);
+  });
+
+  it('distinguishes ready, offline, and unauthorized adb devices', () => {
+    expect(parseAdbDevices('List of devices attached\nemulator-5554\tdevice product:sdk\nphone\toffline\nother\tunauthorized\n'))
+      .toEqual([
+        { serial: 'emulator-5554', state: 'device' },
+        { serial: 'phone', state: 'offline' },
+        { serial: 'other', state: 'unauthorized' },
+      ]);
+  });
+
+  it('reads the Linux process start-time field without being confused by spaces in the command name', () => {
+    const fieldsAfterCommand = ['S', ...Array.from({ length: 18 }, (_, index) => String(index + 1)), '987654', '21'];
+    expect(parseLinuxProcessStartTime(`123 (pnpm app dev) ${fieldsAfterCommand.join(' ')}`)).toBe('987654');
+    expect(parseLinuxProcessStartTime('not a proc stat line')).toBeNull();
+  });
+
+  it('accepts only a real Valhalla gateway health response', () => {
+    expect(validateGatewayHealth({ status: 'ok', routingProvider: 'valhalla', graphVersion: 'local-osm' }))
+      .toMatchObject({ graphVersion: 'local-osm' });
+    expect(() => validateGatewayHealth({ status: 'ok', routingProvider: 'mock', graphVersion: 'mock' })).toThrow(/Valhalla/);
+  });
+
+  it('validates the fixed Han river route canary', () => {
+    const result = validateGatewayCanary({
+      candidates: [{
+        distanceMeters: 10_000,
+        graphVersion: 'local-osm',
+        geometry: { coordinates: [[126.9, 37.5], [127, 37.51]] },
+      }],
+    });
+    expect(result).toEqual({ candidateCount: 1, distanceMeters: 10_000, graphVersion: 'local-osm' });
+    expect(() => validateGatewayCanary({ candidates: [] })).toThrow(/후보/);
+  });
+});

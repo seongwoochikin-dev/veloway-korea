@@ -7,6 +7,7 @@ node_modules/
 .next/
 dist/
 coverage/
+.artifacts/
 *.log
 .DS_Store
 reviews/*.json

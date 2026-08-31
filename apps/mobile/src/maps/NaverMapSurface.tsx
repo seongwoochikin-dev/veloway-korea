@@ -18,10 +18,11 @@ type Props = {
   markers: MapMarker[];
   polylines: MapPolyline[];
   onMapPress: (coordinate: Coordinate) => void;
+  testID?: string;
 };
 
 export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function NaverMapSurface(
-  { markers, polylines, onMapPress },
+  { markers, polylines, onMapPress, testID },
   ref,
 ) {
   const mapRef = useRef<NaverMapViewRef>(null);
@@ -43,7 +44,7 @@ export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function Na
   }));
 
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <View style={StyleSheet.absoluteFill} testID={testID}>
       <NaverMapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}

@@ -1,0 +1,79 @@
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: route-designer-screen
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 10000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,45%
+- tapOn:
+    point: 50%,50%
+- tapOn:
+    point: 70%,55%
+- assertVisible:
+    id: route-waypoint-0
+- assertVisible:
+    id: route-waypoint-1
+- assertVisible:
+    id: route-waypoint-2
+- tapOn:
+    id: route-waypoint-1
+- tapOn:
+    point: 55%,48%
+- tapOn:
+    id: route-waypoint-1
+- tapOn:
+    id: route-waypoint-delete
+- assertNotVisible:
+    id: route-waypoint-2
+- tapOn:
+    point: 60%,50%
+- assertVisible:
+    id: route-waypoint-2
+- tapOn:
+    id: route-undo
+- assertNotVisible:
+    id: route-waypoint-2
+- tapOn:
+    id: route-preset-balanced
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- tapOn:
+    id: route-preset-safer
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- tapOn:
+    id: route-preset-low_climb
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- tapOn:
+    id: route-preset-paved
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- stopApp
+- launchApp
+- assertVisible:
+    id: route-waypoint-0

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
@@ -16,31 +16,39 @@ type Props = {
 export function RouteList({ loader, emptyMessage, onLike, onBookmark, onReport, onClone }: Props) {
   const [routes, setRoutes] = useState<CommunityRoute[]>([]);
   const [loading, setLoading] = useState(true);
+  const latestRequest = useRef(0);
 
   const refresh = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     if (!isSupabaseConfigured) {
-      setLoading(false);
+      if (latestRequest.current === requestId) setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      setRoutes(await loader());
+      const nextRoutes = await loader();
+      if (latestRequest.current === requestId) setRoutes(nextRoutes);
     } catch (error) {
-      Alert.alert('목록을 불러오지 못했습니다', error instanceof Error ? error.message : '다시 시도해 주세요.');
+      if (latestRequest.current === requestId) {
+        Alert.alert('목록을 불러오지 못했습니다', error instanceof Error ? error.message : '다시 시도해 주세요.');
+      }
     } finally {
-      setLoading(false);
+      if (latestRequest.current === requestId) setLoading(false);
     }
   }, [loader]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => { latestRequest.current += 1; };
+  }, [refresh]);
 
   if (loading && routes.length === 0) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
 
   return (
     <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />} contentContainerStyle={styles.list}>
       {routes.length === 0 && <Text style={styles.empty}>{isSupabaseConfigured ? emptyMessage : '환경 변수를 연결하면 실제 코스가 표시됩니다.'}</Text>}
-      {routes.map((route) => (
-        <View key={route.id} style={styles.card}>
+      {routes.map((route, index) => (
+        <View key={route.id} style={styles.card} testID={`route-card-${index}`}>
           <Text style={styles.badge}>{route.region || '수도권'} · {route.preset}</Text>
           <Text style={styles.title}>{route.name}</Text>
           <Text style={styles.author}>{route.owner?.display_name ?? '라이더'} · 좋아요 {route.like_count}</Text>
@@ -48,10 +56,10 @@ export function RouteList({ loader, emptyMessage, onLike, onBookmark, onReport, 
             {((route.stats?.distance_meters ?? 0) / 1000).toFixed(1)} km · 상승 {route.stats?.ascent_meters ?? 0}m · 안전 {route.stats?.safety_score ?? '-'}
           </Text>
           <View style={styles.actions}>
-            {onLike && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 좋아요`} onPress={() => void onLike(route.id)} style={styles.action}><Text>좋아요</Text></Pressable>}
-            {onBookmark && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 저장`} onPress={() => void onBookmark(route.id)} style={styles.action}><Text>저장</Text></Pressable>}
-            {onClone && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 복제`} onPress={() => void onClone(route.id)} style={styles.action}><Text>복제</Text></Pressable>}
-            {onReport && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 신고`} onPress={() => void onReport(route.id)} style={styles.action}><Text style={{ color: colors.danger }}>신고</Text></Pressable>}
+            {onLike && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 좋아요`} testID={`route-like-${index}`} onPress={() => void onLike(route.id)} style={styles.action}><Text>좋아요</Text></Pressable>}
+            {onBookmark && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 저장`} testID={`route-bookmark-${index}`} onPress={() => void onBookmark(route.id)} style={styles.action}><Text>저장</Text></Pressable>}
+            {onClone && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 복제`} testID={`route-clone-${index}`} onPress={() => void onClone(route.id)} style={styles.action}><Text>복제</Text></Pressable>}
+            {onReport && <Pressable accessibilityRole="button" accessibilityLabel={`${route.name} 신고`} testID={`route-report-${index}`} onPress={() => void onReport(route.id)} style={styles.action}><Text style={{ color: colors.danger }}>신고</Text></Pressable>}
           </View>
         </View>
       ))}

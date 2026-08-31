@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,19 +13,146 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "11.19.0"
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
-          version: 11.19.0
-      - uses: actions/setup-node@v4
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm test:coverage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: coverage
+          path: "**/coverage/**"
+          if-no-files-found: error
+
+  supabase-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start and reset local Supabase
+        run: |
+          docker network inspect ridekorea-local >/dev/null 2>&1 || \
+            docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 ridekorea-local
+          pnpm supabase:start
+          pnpm supabase:reset
+      - run: pnpm supabase:test
+      - run: pnpm supabase:advisors
+      - if: always()
+        run: pnpm supabase:stop --no-backup
+
+  android-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Require the public Naver map client ID
+        run: |
+          if [ -z "$EXPO_PUBLIC_NAVER_MAP_CLIENT_ID" ]; then
+            echo "Repository secret EXPO_PUBLIC_NAVER_MAP_CLIENT_ID is required."
+            exit 1
+          fi
+      - name: Install pinned Maestro CLI
+        run: |
+          curl -fsSL -o /tmp/maestro.zip https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.9.0/maestro.zip
+          echo "855bb2ce1399d82f4f4a73d84a4d945f70b0d43eb86127e027af82809f63f0bd  /tmp/maestro.zip" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/maestro"
+          unzip -q /tmp/maestro.zip -d "$RUNNER_TEMP/maestro"
+          echo "$RUNNER_TEMP/maestro/maestro/bin" >> "$GITHUB_PATH"
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            docker network inspect ridekorea-local >/dev/null 2>&1 || docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 ridekorea-local
+            pnpm supabase:start
+            pnpm supabase:reset
+            node scripts/e2e-routing-fixture.mjs > gateway-e2e.log 2>&1 &
+            gateway_pid=$!
+            record_pid=""
+            record_file=""
+            mkdir -p .artifacts
+            stop_recording() {
+              if [ -n "$record_pid" ]; then
+                adb shell pkill -INT screenrecord >/dev/null 2>&1 || true
+                wait "$record_pid" >/dev/null 2>&1 || true
+                adb pull "/sdcard/$record_file" ".artifacts/$record_file" >/dev/null 2>&1 || true
+                record_pid=""
+                record_file=""
+              fi
+            }
+            start_recording() {
+              record_file="$1"
+              adb shell screenrecord --time-limit 180 "/sdcard/$1" >/dev/null 2>&1 &
+              record_pid=$!
+            }
+            cleanup_e2e() {
+              stop_recording
+              kill "$gateway_pid" >/dev/null 2>&1 || true
+            }
+            trap cleanup_e2e EXIT
+            for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/health && break; sleep 1; done
+            pnpm e2e:android:build
+            start_recording ridekorea-e2e-main.mp4
+            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/smoke.yml .maestro/route-design.yml .maestro/gpx-share.yml .maestro/authenticated.yml
+            stop_recording
+            start_recording ridekorea-e2e-failures.mp4
+            curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/no-route
+            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-no-result.yml
+            curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/timeout
+            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-timeout.yml
+            kill "$gateway_pid"
+            wait "$gateway_pid" || true
+            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-unavailable.yml
+            node scripts/e2e-routing-fixture.mjs >> gateway-e2e.log 2>&1 &
+            gateway_pid=$!
+            for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/health && break; sleep 1; done
+            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-recovery.yml
+            stop_recording
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-e2e-artifacts
+          path: |
+            .artifacts/**
+            gateway-e2e.log
+            apps/mobile/android/app/build/reports/**
+          if-no-files-found: warn
+      - if: always()
+        run: pnpm supabase:stop --no-backup

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "id": "app-launch-tabs",
+      "title": "앱 실행과 네 개 탭 이동",
+      "automated": [".maestro/smoke.yml"],
+      "live": [],
+      "manual": ["Android와 iOS에서 탭 제목과 뒤로 가기 확인"],
+      "failureCases": ["Metro 연결 끊김", "개발 빌드 미설치"]
+    },
+    {
+      "id": "route-design",
+      "title": "경유점 편집, 프리셋, 경로 후보 계산",
+      "automated": ["apps/mobile/src/routing/GatewayRoutingProvider.test.ts", "scripts/e2e-routing-fixture.test.mjs", ".maestro/route-design.yml", ".maestro/route-no-result.yml", ".maestro/route-timeout.yml", ".maestro/gateway-unavailable.yml", ".maestro/gateway-recovery.yml"],
+      "live": ["scripts/valhalla-smoke.mjs"],
+      "manual": ["네이버 지도에서 마커와 폴리라인 시각 확인"],
+      "failureCases": ["게이트웨이 중단과 복구", "Valhalla 타임아웃", "경로 없음", "잘못된 JSON 응답"]
+    },
+    {
+      "id": "place-search-location",
+      "title": "장소 검색과 현재 위치",
+      "automated": ["services/routing-gateway/src/server.test.ts"],
+      "live": [],
+      "manual": ["네이버 주소 검색", "위치 권한 허용·거절"],
+      "failureCases": ["검색 공급자 미설정", "위치 권한 거절"]
+    },
+    {
+      "id": "draft-recovery",
+      "title": "경로 초안 저장과 재시작 복구",
+      "automated": ["apps/mobile/src/lib/secureStoreAdapter.test.ts", ".maestro/route-design.yml"],
+      "live": [],
+      "manual": [],
+      "failureCases": ["SecureStore 부분 쓰기", "손상된 JSON 초안"]
+    },
+    {
+      "id": "gpx-share",
+      "title": "GPX 1.1 생성과 운영체제 공유",
+      "automated": ["packages/domain/src/domain.test.ts", ".maestro/gpx-share.yml"],
+      "live": [],
+      "manual": ["실기기 공유 대상 앱에서 GPX 열기"],
+      "failureCases": ["공유 기능 미지원", "모의 경로 공유 차단"]
+    },
+    {
+      "id": "authentication",
+      "title": "Google·Apple 로그인, 세션 복구, 로그아웃",
+      "automated": ["apps/mobile/src/auth/oauthCallback.test.ts", ".maestro/authenticated.yml"],
+      "live": [],
+      "manual": ["실제 Google 로그인", "실제 Apple 로그인", "OAuth 취소와 딥링크 복귀"],
+      "failureCases": ["로그인 취소", "변조된 callback", "토큰 저장 실패"]
+    },
+    {
+      "id": "route-save-community",
+      "title": "코스 저장·공개·좋아요·북마크·복제·신고",
+      "automated": ["apps/mobile/src/features/designer/routeSave.test.ts", "supabase/tests/route_flow.sql", ".maestro/authenticated.yml"],
+      "live": [],
+      "manual": [],
+      "failureCases": ["비로그인 저장", "중복 좋아요", "중복 신고", "다른 사용자 원본 수정"]
+    },
+    {
+      "id": "authorization-moderation",
+      "title": "RLS, 관리자 숨김·복구, 계정 삭제",
+      "automated": ["supabase/tests/rls.sql", "supabase/tests/route_flow.sql"],
+      "live": [],
+      "manual": ["베타 프로젝트 계정 삭제 후 재로그인 차단 확인"],
+      "failureCases": ["타인 비공개 코스 접근", "user_metadata 관리자 위조", "일반 사용자 관리 작업"]
+    }
+  ]
+}
