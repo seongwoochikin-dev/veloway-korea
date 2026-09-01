@@ -49,6 +49,9 @@ async function main() {
       process.env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID ?? mobileEnv.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID,
   };
   if (!env.EXPO_PUBLIC_NAVER_MAP_CLIENT_ID) throw new Error('E2E 빌드용 Naver 지도 Client ID가 없습니다.');
+  // A clean CI checkout has no generated workspace output. Build the shared
+  // package here so this command never depends on `pnpm verify` running first.
+  run('pnpm', ['--filter', '@veloway/domain', 'build']);
   run('pnpm', [
     '--filter', '@veloway/mobile', 'exec', 'expo', 'prebuild',
     '--platform', 'android', '--clean', '--no-install',

@@ -26,4 +26,13 @@ describe('Expo Android device selection', () => {
     expect(script).toContain('return 1');
     expect(script).toContain('.maestro/gateway-recovery.yml');
   });
+
+  it('builds the shared domain package before a clean-checkout Android bundle', () => {
+    const buildScript = readFileSync(new URL('./e2e-android-build.mjs', import.meta.url), 'utf8');
+    const domainBuild = buildScript.indexOf("run('pnpm', ['--filter', '@veloway/domain', 'build'])");
+    const expoBuild = buildScript.indexOf("'run:android'");
+
+    expect(domainBuild).toBeGreaterThan(-1);
+    expect(expoBuild).toBeGreaterThan(domainBuild);
+  });
 });
