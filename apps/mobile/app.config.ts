@@ -7,6 +7,8 @@ if (isE2E && buildProfile !== undefined && buildProfile !== 'e2e') {
   throw new Error('RIDEKOREA_E2E는 로컬 또는 e2e 빌드 프로필에서만 사용할 수 있습니다.');
 }
 
+// Expo SDK 57 / React Native 0.86 only supports the New Architecture, so the
+// removed `newArchEnabled` config switch must not be reintroduced.
 const config: ExpoConfig = {
   name: isE2E ? 'RideKorea E2E' : 'RideKorea',
   slug: 'veloway-korea',

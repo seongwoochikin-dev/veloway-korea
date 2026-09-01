@@ -63,6 +63,20 @@ describe('GatewayRoutingProvider health', () => {
     await rejection;
   });
 
+  it('keeps the timeout active while reading a stalled response body', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_input: string, init?: RequestInit) => Promise.resolve({
+      ok: true,
+      json: () => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }),
+    } as Response)));
+    const route = new GatewayRoutingProvider('http://gateway.test', 100).route(request);
+    const rejection = expect(route).rejects.toThrow(/시간이 초과/);
+    await vi.advanceTimersByTimeAsync(101);
+    await rejection;
+  });
+
   it('distinguishes no-route and malformed provider responses', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [] }), { status: 200 }))

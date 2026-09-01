@@ -109,52 +109,7 @@ jobs:
           profile: pixel_7
           emulator-boot-timeout: 900
           disable-animations: true
-          script: |
-            docker network inspect ridekorea-local >/dev/null 2>&1 || docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 ridekorea-local
-            pnpm supabase:start
-            pnpm supabase:reset
-            node scripts/e2e-routing-fixture.mjs > gateway-e2e.log 2>&1 &
-            gateway_pid=$!
-            record_pid=""
-            record_file=""
-            mkdir -p .artifacts
-            stop_recording() {
-              if [ -n "$record_pid" ]; then
-                adb shell pkill -INT screenrecord >/dev/null 2>&1 || true
-                wait "$record_pid" >/dev/null 2>&1 || true
-                adb pull "/sdcard/$record_file" ".artifacts/$record_file" >/dev/null 2>&1 || true
-                record_pid=""
-                record_file=""
-              fi
-            }
-            start_recording() {
-              record_file="$1"
-              adb shell screenrecord --time-limit 180 "/sdcard/$1" >/dev/null 2>&1 &
-              record_pid=$!
-            }
-            cleanup_e2e() {
-              stop_recording
-              kill "$gateway_pid" >/dev/null 2>&1 || true
-            }
-            trap cleanup_e2e EXIT
-            for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/health && break; sleep 1; done
-            pnpm e2e:android:build
-            start_recording ridekorea-e2e-main.mp4
-            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/smoke.yml .maestro/route-design.yml .maestro/gpx-share.yml .maestro/authenticated.yml
-            stop_recording
-            start_recording ridekorea-e2e-failures.mp4
-            curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/no-route
-            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-no-result.yml
-            curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/timeout
-            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-timeout.yml
-            kill "$gateway_pid"
-            wait "$gateway_pid" || true
-            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-unavailable.yml
-            node scripts/e2e-routing-fixture.mjs >> gateway-e2e.log 2>&1 &
-            gateway_pid=$!
-            for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:4100/health && break; sleep 1; done
-            APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-recovery.yml
-            stop_recording
+          script: scripts/android-e2e-ci.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

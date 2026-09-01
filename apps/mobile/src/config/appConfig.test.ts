@@ -16,6 +16,7 @@ describe('Expo app config E2E isolation', () => {
     const buildProperties = config.plugins?.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties');
 
     expect(config.android?.package).toBe('kr.co.ridekr.app');
+    expect(config).not.toHaveProperty('newArchEnabled');
     expect(Array.isArray(buildProperties) && buildProperties[1]).toMatchObject({
       android: { usesCleartextTraffic: false },
     });

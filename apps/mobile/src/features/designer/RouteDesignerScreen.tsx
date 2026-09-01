@@ -25,6 +25,7 @@ import { createMapAdapter } from '@/maps/createMapAdapter';
 import { NaverMapSurface, type NaverMapSurfaceRef } from '@/maps/NaverMapSurface';
 import { searchPlaces } from '@/maps/placeSearch';
 import { GatewayRoutingProvider } from '@/routing/GatewayRoutingProvider';
+import { GatewayHealthMonitor, type GatewayState } from '@/routing/GatewayHealthMonitor';
 import { colors } from '@/theme';
 import {
   buildSaveRoutePayload,
@@ -79,9 +80,10 @@ export function RouteDesignerScreen() {
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
   const [saveForm, setSaveForm] = useState<RouteSaveForm | null>(null);
   const [saving, setSaving] = useState(false);
-  const [gatewayState, setGatewayState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
   const { session } = useAuth();
   const provider = useMemo(() => new GatewayRoutingProvider(), []);
+  const gatewayHealthMonitor = useMemo(() => new GatewayHealthMonitor(), []);
   const adapter = useMemo(
     () =>
       createMapAdapter(mapRef, setMarkers, setPolylines, (listener) => {
@@ -96,22 +98,13 @@ export function RouteDesignerScreen() {
     : false;
 
   const checkGateway = useCallback(async () => {
-    setGatewayState('checking');
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4_000);
-    try {
-      await provider.health(controller.signal);
-      setGatewayState('ready');
-    } catch {
-      setGatewayState('unavailable');
-    } finally {
-      clearTimeout(timeout);
-    }
-  }, [provider]);
+    await gatewayHealthMonitor.check(provider, setGatewayState);
+  }, [gatewayHealthMonitor, provider]);
 
   useEffect(() => {
     void checkGateway();
-  }, [checkGateway]);
+    return () => gatewayHealthMonitor.cancel();
+  }, [checkGateway, gatewayHealthMonitor]);
 
   useEffect(() => {
     void secureStoreAdapter.getItem(DRAFT_KEY).then((value) => {

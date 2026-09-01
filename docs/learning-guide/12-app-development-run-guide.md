@@ -3,7 +3,7 @@
 이 문서는 개발 PC를 켠 뒤 RideKorea를 오류 없이 실행하고, 문제가 생겼을 때 원인을 순서대로 찾기 위한 실전 안내서입니다. 명령은 저장소 루트에서 실행합니다.
 
 ```bash
-cd "/home/swoo/Documents/ChatGPT/New project"
+cd "/home/swoo/Documents/ChatGPT/ride-kr"
 ```
 
 ## 가장 먼저 기억할 명령
@@ -107,7 +107,7 @@ infra/valhalla/data/valhalla_tiles.tar
 ### 1. 표준 실행
 
 ```bash
-cd "/home/swoo/Documents/ChatGPT/New project"
+cd "/home/swoo/Documents/ChatGPT/ride-kr"
 pnpm app:dev
 ```
 

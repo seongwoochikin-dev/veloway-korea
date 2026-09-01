@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthProvider';
@@ -10,6 +10,7 @@ import { RouteList } from './RouteList';
 export function SavedRoutesScreen() {
   const [section, setSection] = useState<'mine' | 'bookmarks'>('mine');
   const [focusVersion, setFocusVersion] = useState(0);
+  const hasFocused = useRef(false);
   const { session, loading } = useAuth();
   const router = useRouter();
   const loader = useCallback(
@@ -19,6 +20,10 @@ export function SavedRoutesScreen() {
   );
 
   useFocusEffect(useCallback(() => {
+    if (!hasFocused.current) {
+      hasFocused.current = true;
+      return;
+    }
     setFocusVersion((current) => current + 1);
   }, []));
 

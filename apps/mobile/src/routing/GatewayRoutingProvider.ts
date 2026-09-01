@@ -22,21 +22,13 @@ function isGatewayHealth(value: unknown): value is GatewayHealth {
     'routingProvider' in value && (value.routingProvider === 'valhalla' || value.routingProvider === 'mock');
 }
 
-async function responseJson(response: Response): Promise<unknown> {
-  try {
-    return await response.json();
-  } catch {
-    throw new Error('라우팅 서버 응답을 확인할 수 없습니다.');
-  }
-}
-
-async function fetchWithTimeout(
+async function fetchJsonWithTimeout(
   input: string,
   init: RequestInit,
   upstreamSignal: AbortSignal | undefined,
   timeoutMs: number,
   timeoutMessage: string,
-) {
+): Promise<{ response: Response; body: unknown }> {
   const controller = new AbortController();
   let timedOut = false;
   const abortFromUpstream = () => controller.abort();
@@ -47,7 +39,16 @@ async function fetchWithTimeout(
     controller.abort();
   }, timeoutMs);
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (timedOut) throw new Error(timeoutMessage);
+      if (upstreamSignal?.aborted) throw new Error('경로 요청이 취소되었습니다.');
+      throw new Error('라우팅 서버 응답을 확인할 수 없습니다.', { cause: error });
+    }
+    return { response, body };
   } catch (error) {
     if (timedOut) throw new Error(timeoutMessage);
     if (upstreamSignal?.aborted) throw new Error('경로 요청이 취소되었습니다.');
@@ -65,17 +66,16 @@ export class GatewayRoutingProvider implements RoutingProvider {
   ) {}
 
   async health(signal?: AbortSignal): Promise<GatewayHealth> {
-    const response = await fetchWithTimeout(
+    const { response, body } = await fetchJsonWithTimeout(
       `${this.baseUrl}/health`, {}, signal, Math.min(this.timeoutMs, 5_000), '라우팅 서버 응답 시간이 초과되었습니다.',
     );
-    const body = await responseJson(response);
     if (!response.ok || !isGatewayHealth(body)) throw new Error('라우팅 서버에 연결할 수 없습니다.');
     return body;
   }
 
   async route(request: RouteRequest, signal?: AbortSignal) {
     const { data } = await supabase.auth.getSession();
-    const response = await fetchWithTimeout(`${this.baseUrl}/v1/routes`, {
+    const { response, body } = await fetchJsonWithTimeout(`${this.baseUrl}/v1/routes`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -83,7 +83,6 @@ export class GatewayRoutingProvider implements RoutingProvider {
       },
       body: JSON.stringify(request),
     }, signal, this.timeoutMs, '경로 요청 시간이 초과되었습니다.');
-    const body = await responseJson(response);
     if (!response.ok) {
       const message = typeof body === 'object' && body && 'message' in body ? String(body.message) : '경로 요청에 실패했습니다.';
       throw new Error(message);

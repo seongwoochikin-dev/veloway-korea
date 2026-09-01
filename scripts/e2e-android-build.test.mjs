@@ -15,4 +15,15 @@ describe('Expo Android device selection', () => {
     expect(workflow).toContain('sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost');
     expect(workflow).toContain('name: Enable KVM for the Android emulator');
   });
+
+  it('runs the Android E2E body as one fail-fast shell script', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const script = readFileSync(new URL('./android-e2e-ci.sh', import.meta.url), 'utf8');
+
+    expect(workflow).toContain('script: scripts/android-e2e-ci.sh');
+    expect(script).toContain('set -euo pipefail');
+    expect(script).toContain('trap cleanup_e2e EXIT');
+    expect(script).toContain('return 1');
+    expect(script).toContain('.maestro/gateway-recovery.yml');
+  });
 });
