@@ -67,6 +67,8 @@ pnpm supabase:reset
 
 : > gateway-e2e.log
 start_gateway
+echo "Disk space before the native Android build:"
+df -h /
 pnpm e2e:android:build
 
 start_recording ridekorea-e2e-main.mp4
