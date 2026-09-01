@@ -92,6 +92,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/maestro"
           unzip -q /tmp/maestro.zip -d "$RUNNER_TEMP/maestro"
           echo "$RUNNER_TEMP/maestro/maestro/bin" >> "$GITHUB_PATH"
+      - name: Free disk space for the Android emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -103,7 +107,6 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          disk-size: 2048M
           emulator-boot-timeout: 900
           disable-animations: true
           script: |

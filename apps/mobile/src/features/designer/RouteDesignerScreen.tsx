@@ -1,5 +1,6 @@
 import type { Coordinate, MapMarker, MapPolyline, PlaceSearchResult, RouteCandidate, RoutePreset } from '@veloway/domain';
 import { lineStringToCoordinates, serializeGpx } from '@veloway/domain';
+import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,6 +19,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthProvider';
+import { isE2EFeatureEnabled } from '@/config/e2eBuild';
 import { isSupabaseConfigured, secureStoreAdapter, supabase } from '@/lib/supabase';
 import { createMapAdapter } from '@/maps/createMapAdapter';
 import { NaverMapSurface, type NaverMapSurfaceRef } from '@/maps/NaverMapSurface';
@@ -32,7 +34,7 @@ import {
   type RouteSaveForm,
   type RouteVisibility,
 } from './routeSave';
-import { isMockCandidate } from './routeSafety';
+import { canPersistCandidate } from './routeSafety';
 
 const PRESETS: Array<{ value: RoutePreset; label: string }> = [
   { value: 'balanced', label: '균형' },
@@ -56,6 +58,10 @@ const VISIBILITIES: Array<{ value: RouteVisibility; label: string }> = [
 const formatDistance = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
 const formatDuration = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))}분`;
 const DRAFT_KEY = 'veloway:route-draft:v1';
+const isE2ERouteFixtureEnabled = isE2EFeatureEnabled(
+  process.env.EXPO_PUBLIC_E2E_MODE,
+  Constants.expoConfig?.extra?.e2e,
+);
 
 export function RouteDesignerScreen() {
   const mapRef = useRef<NaverMapSurfaceRef>(null);
@@ -85,7 +91,9 @@ export function RouteDesignerScreen() {
     [],
   );
   const selectedCandidate = candidates[selected];
-  const selectedIsMock = selectedCandidate ? isMockCandidate(selectedCandidate) : false;
+  const selectedMockIsBlocked = selectedCandidate
+    ? !canPersistCandidate(selectedCandidate, isE2ERouteFixtureEnabled)
+    : false;
 
   const checkGateway = useCallback(async () => {
     setGatewayState('checking');
@@ -206,7 +214,7 @@ export function RouteDesignerScreen() {
   const exportGpx = useCallback(async () => {
     const candidate = candidates[selected];
     if (!candidate) return;
-    if (isMockCandidate(candidate)) {
+    if (!canPersistCandidate(candidate, isE2ERouteFixtureEnabled)) {
       return Alert.alert('개발용 경로', '모의 경로는 GPX로 공유할 수 없습니다.');
     }
     if (!(await Sharing.isAvailableAsync())) return Alert.alert('공유 불가', '이 기기에서는 파일 공유를 지원하지 않습니다.');
@@ -218,7 +226,7 @@ export function RouteDesignerScreen() {
   const openSaveRoute = useCallback(() => {
     const candidate = candidates[selected];
     if (!candidate) return;
-    if (isMockCandidate(candidate)) {
+    if (!canPersistCandidate(candidate, isE2ERouteFixtureEnabled)) {
       return Alert.alert('개발용 경로', '모의 경로는 내 코스로 저장할 수 없습니다.');
     }
     const presetLabel = PRESETS.find((item) => item.value === preset)?.label ?? '자전거';
@@ -379,8 +387,8 @@ export function RouteDesignerScreen() {
           <Text style={styles.count}>{waypoints.length}/12 지점 선택됨</Text>
         )}
         <View style={styles.bottomActions}>
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={exportGpx} style={[styles.secondaryButton, selectedIsMock && styles.disabled]} testID="route-gpx-share"><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedIsMock ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedIsMock }} disabled={selectedIsMock} onPress={openSaveRoute} style={[styles.secondaryButton, selectedIsMock && styles.disabled]} testID="route-save-open"><Text style={styles.secondaryText}>저장</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedMockIsBlocked ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked }} disabled={selectedMockIsBlocked} onPress={exportGpx} style={[styles.secondaryButton, selectedMockIsBlocked && styles.disabled]} testID="route-gpx-share"><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
+          {candidates.length > 0 && <Pressable accessibilityHint={selectedMockIsBlocked ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked }} disabled={selectedMockIsBlocked} onPress={openSaveRoute} style={[styles.secondaryButton, selectedMockIsBlocked && styles.disabled]} testID="route-save-open"><Text style={styles.secondaryText}>저장</Text></Pressable>}
           <Pressable accessibilityState={{ disabled: loading || waypoints.length < 2 || gatewayState !== 'ready' }} disabled={loading || waypoints.length < 2 || gatewayState !== 'ready'} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2 || gatewayState !== 'ready') && styles.disabled]} testID="route-calculate">
             {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
           </Pressable>

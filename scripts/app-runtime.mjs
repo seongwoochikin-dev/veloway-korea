@@ -94,6 +94,7 @@ export function validateGatewayCanary(payload) {
   const coordinates = first?.geometry?.coordinates;
   if (!Array.isArray(coordinates) || coordinates.length < 2) throw new Error('경로 좌표가 비어 있습니다.');
   if (typeof first?.graphVersion !== 'string' || first.graphVersion.length === 0) throw new Error('후보 graphVersion이 비어 있습니다.');
+  if (first.graphVersion.startsWith('mock:')) throw new Error('실제 실행 게이트는 모의 경로 후보를 허용하지 않습니다.');
   return { candidateCount: candidates.length, distanceMeters: first.distanceMeters, graphVersion: first.graphVersion };
 }
 

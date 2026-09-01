@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ALLOWED_MODES = new Set(['success', 'no-route', 'timeout', 'malformed']);
+export const FIXTURE_GRAPH_VERSION = 'mock:e2e-fixture';
+export const FIXTURE_HEALTH = {
+  status: 'ok',
+  graphVersion: FIXTURE_GRAPH_VERSION,
+  routingProvider: 'mock',
+};
 let mode = 'success';
 
 export function isFixtureMode(value) {
@@ -24,7 +30,7 @@ export function createFixtureCandidates(body) {
     safetyScore: 88 - index * 2,
     dataConfidence: 'high',
     warnings: [],
-    graphVersion: 'e2e-fixture',
+    graphVersion: FIXTURE_GRAPH_VERSION,
   }));
 }
 
@@ -36,7 +42,7 @@ function writeJson(response, status, body) {
 export function createFixtureServer() {
   return http.createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/health') {
-      return writeJson(response, 200, { status: 'ok', graphVersion: 'e2e-fixture', routingProvider: 'valhalla' });
+      return writeJson(response, 200, FIXTURE_HEALTH);
     }
     const modeMatch = request.method === 'POST' && request.url?.match(/^\/__e2e\/mode\/(success|no-route|timeout|malformed)$/);
     if (modeMatch?.[1]) {

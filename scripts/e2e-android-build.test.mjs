@@ -8,10 +8,11 @@ describe('Expo Android device selection', () => {
     expect(parseEmulatorAvdName('OK\n', 'emulator-5554')).toBe('emulator-5554');
   });
 
-  it('keeps the CI emulator within the hosted runner disk budget', () => {
+  it('frees unused hosted-runner toolchains before launching the CI emulator', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
+    expect(workflow).toContain('name: Free disk space for the Android emulator');
+    expect(workflow).toContain('sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost');
     expect(workflow).toContain('name: Enable KVM for the Android emulator');
-    expect(workflow).toMatch(/disk-size:\s+2048M/);
   });
 });

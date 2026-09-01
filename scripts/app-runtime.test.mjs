@@ -56,5 +56,12 @@ describe('RideKorea app runtime checks', () => {
     });
     expect(result).toEqual({ candidateCount: 1, distanceMeters: 10_000, graphVersion: 'local-osm' });
     expect(() => validateGatewayCanary({ candidates: [] })).toThrow(/후보/);
+    expect(() => validateGatewayCanary({
+      candidates: [{
+        distanceMeters: 10_000,
+        graphVersion: 'mock:e2e-fixture',
+        geometry: { coordinates: [[126.9, 37.5], [127, 37.51]] },
+      }],
+    })).toThrow(/모의 경로/);
   });
 });

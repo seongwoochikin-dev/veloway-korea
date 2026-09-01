@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createFixtureCandidates, isFixtureMode } from './e2e-routing-fixture.mjs';
+import {
+  createFixtureCandidates,
+  FIXTURE_GRAPH_VERSION,
+  FIXTURE_HEALTH,
+  isFixtureMode,
+} from './e2e-routing-fixture.mjs';
 
 describe('deterministic E2E routing fixture', () => {
   it('only accepts known failure modes', () => {
@@ -14,6 +19,14 @@ describe('deterministic E2E routing fixture', () => {
     });
     expect(candidates).toHaveLength(3);
     expect(candidates[0]?.geometry.coordinates).toEqual([[126.9, 37.5], [127.0, 37.6]]);
-    expect(candidates[0]?.graphVersion).toBe('e2e-fixture');
+    expect(candidates[0]?.graphVersion).toBe(FIXTURE_GRAPH_VERSION);
+  });
+
+  it('identifies itself as a mock provider that the normal app gate rejects', () => {
+    expect(FIXTURE_HEALTH).toEqual({
+      status: 'ok',
+      graphVersion: 'mock:e2e-fixture',
+      routingProvider: 'mock',
+    });
   });
 });
