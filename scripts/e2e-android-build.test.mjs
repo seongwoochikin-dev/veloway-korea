@@ -38,4 +38,14 @@ describe('Expo Android device selection', () => {
     expect(domainBuild).toBeGreaterThan(-1);
     expect(expoBuild).toBeGreaterThan(domainBuild);
   });
+
+  it('allows a cold native build to finish without starving the emulator', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const buildScript = readFileSync(new URL('./e2e-android-build.mjs', import.meta.url), 'utf8');
+
+    expect(workflow).toContain('timeout-minutes: 75');
+    expect(buildScript).toContain('timeout: 45 * 60_000');
+    expect(buildScript).toContain("CMAKE_BUILD_PARALLEL_LEVEL: '2'");
+    expect(buildScript).toContain('-Dorg.gradle.workers.max=2');
+  });
 });

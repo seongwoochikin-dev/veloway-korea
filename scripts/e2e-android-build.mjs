@@ -37,6 +37,10 @@ async function main() {
     // The E2E APK only runs on the x86_64 CI/local emulator. Restricting the
     // native build avoids compiling four ABIs and exhausting developer PCs.
     ORG_GRADLE_PROJECT_reactNativeArchitectures: 'x86_64',
+    // Keep two hosted-runner cores available for the emulator and Docker.
+    // Unbounded native compilation can make adb/QEMU unresponsive.
+    CMAKE_BUILD_PARALLEL_LEVEL: '2',
+    GRADLE_OPTS: `${process.env.GRADLE_OPTS ?? ''} -Dorg.gradle.workers.max=2 -Dorg.gradle.vfs.watch=false`.trim(),
     RIDEKOREA_E2E: 'true',
     EXPO_PUBLIC_E2E_MODE: 'true',
     EXPO_PUBLIC_E2E_EMAIL: seeded.email,
@@ -59,7 +63,7 @@ async function main() {
   run('pnpm', [
     '--filter', '@veloway/mobile', 'exec', 'expo', 'run:android',
     '--variant', 'release', '--app-id', E2E_APP_ID, '--no-bundler', '--device', expoDevice,
-  ], { env });
+  ], { env, timeout: 45 * 60_000 });
   for (const port of [4100, 54321]) run('adb', ['-s', device.serial, 'reverse', `tcp:${port}`, `tcp:${port}`]);
   run('adb', ['-s', device.serial, 'shell', 'monkey', '-p', E2E_APP_ID, '-c', 'android.intent.category.LAUNCHER', '1']);
   console.log(`✓ ${E2E_APP_ID} 테스트 APK 빌드·설치·실행 완료`);
