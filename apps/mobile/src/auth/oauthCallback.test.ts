@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import appConstants from '../../app.constants.json';
+
+vi.mock('expo-constants', () => ({
+  default: { expoConfig: { extra: { e2e: false, oauthRedirectScheme: 'veloway' } } },
+}));
 import {
   isExpectedOAuthCallback,
   OAuthCallbackError,

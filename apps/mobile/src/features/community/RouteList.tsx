@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/theme';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { LatestRequestGuard } from './latestRequestGuard';
 import type { CommunityRoute } from './types';
 
 type Props = {
@@ -16,31 +17,31 @@ type Props = {
 export function RouteList({ loader, emptyMessage, onLike, onBookmark, onReport, onClone }: Props) {
   const [routes, setRoutes] = useState<CommunityRoute[]>([]);
   const [loading, setLoading] = useState(true);
-  const latestRequest = useRef(0);
+  const [latestRequest] = useState(() => new LatestRequestGuard());
 
   const refresh = useCallback(async () => {
-    const requestId = ++latestRequest.current;
+    const requestId = latestRequest.begin();
     if (!isSupabaseConfigured) {
-      if (latestRequest.current === requestId) setLoading(false);
+      if (latestRequest.isLatest(requestId)) setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const nextRoutes = await loader();
-      if (latestRequest.current === requestId) setRoutes(nextRoutes);
+      if (latestRequest.isLatest(requestId)) setRoutes(nextRoutes);
     } catch (error) {
-      if (latestRequest.current === requestId) {
+      if (latestRequest.isLatest(requestId)) {
         Alert.alert('목록을 불러오지 못했습니다', error instanceof Error ? error.message : '다시 시도해 주세요.');
       }
     } finally {
-      if (latestRequest.current === requestId) setLoading(false);
+      if (latestRequest.isLatest(requestId)) setLoading(false);
     }
-  }, [loader]);
+  }, [latestRequest, loader]);
 
   useEffect(() => {
     void refresh();
-    return () => { latestRequest.current += 1; };
-  }, [refresh]);
+    return () => latestRequest.invalidate();
+  }, [latestRequest, refresh]);
 
   if (loading && routes.length === 0) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
 

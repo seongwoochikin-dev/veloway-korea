@@ -1,6 +1,13 @@
+import Constants from 'expo-constants';
 import appConstants from '../../app.constants.json';
+import { resolveOAuthRedirectScheme } from '../config/e2eBuild';
 
-export const OAUTH_REDIRECT_SCHEME = appConstants.scheme;
+export const OAUTH_REDIRECT_SCHEME = resolveOAuthRedirectScheme(
+  appConstants.scheme,
+  process.env.EXPO_PUBLIC_E2E_MODE,
+  Constants.expoConfig?.extra?.e2e,
+  Constants.expoConfig?.extra?.oauthRedirectScheme,
+);
 export const OAUTH_REDIRECT_PATH = appConstants.oauthRedirectPath;
 
 export type OAuthCallbackFailureReason =

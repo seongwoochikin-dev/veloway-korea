@@ -12,7 +12,7 @@ if (isE2E && buildProfile !== undefined && buildProfile !== 'e2e') {
 const config: ExpoConfig = {
   name: isE2E ? 'RideKorea E2E' : 'RideKorea',
   slug: 'veloway-korea',
-  scheme: appConstants.scheme,
+  scheme: isE2E ? `${appConstants.scheme}e2e` : appConstants.scheme,
   version: '0.1.0',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -48,7 +48,10 @@ const config: ExpoConfig = {
       },
     ],
   ],
-  extra: { e2e: isE2E },
+  extra: {
+    e2e: isE2E,
+    oauthRedirectScheme: isE2E ? `${appConstants.scheme}e2e` : appConstants.scheme,
+  },
   experiments: { typedRoutes: true },
 };
 

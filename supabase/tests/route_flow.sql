@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(22);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -219,6 +219,16 @@ select set_config(
   'request.jwt.claims',
   '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","app_metadata":{"role":"admin"}}',
   true
+);
+select is(
+  (select count(*)::integer from public.routes where name in ('한강 테스트 코스', '임시저장 테스트 코스')),
+  2,
+  'admin can read public, private, and draft routes through app_metadata authorization'
+);
+select is(
+  (select count(*)::integer from public.admin_reports where reporter_name = '코스 독자'),
+  1,
+  'admin can read the moderation queue'
 );
 select lives_ok(
   $$ select public.moderate_route(

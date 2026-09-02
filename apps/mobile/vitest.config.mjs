@@ -8,10 +8,12 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/**/*.d.ts'],
       thresholds: {
-        statements: 37,
-        branches: 30,
-        functions: 30,
-        lines: 39,
+        // Ratchet these floors to the checked-in baseline. New feature code
+        // must add tests instead of silently lowering mobile coverage.
+        statements: 39,
+        branches: 32,
+        functions: 31,
+        lines: 42,
       },
     },
   },
