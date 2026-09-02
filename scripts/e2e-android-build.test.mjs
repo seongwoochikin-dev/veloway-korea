@@ -1,13 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseEmulatorAvdName } from './e2e-android-build.mjs';
 
-describe('Expo Android device selection', () => {
-  it('uses the AVD name reported by adb and ignores the protocol terminator', () => {
-    expect(parseEmulatorAvdName('Pixel_7\nOK\n', 'emulator-5554')).toBe('Pixel_7');
-    expect(parseEmulatorAvdName('OK\n', 'emulator-5554')).toBe('emulator-5554');
-  });
-
+describe('Android E2E build pipeline', () => {
   it('frees unused hosted-runner toolchains before launching the CI emulator', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
@@ -33,19 +27,25 @@ describe('Expo Android device selection', () => {
   it('builds the shared domain package before a clean-checkout Android bundle', () => {
     const buildScript = readFileSync(new URL('./e2e-android-build.mjs', import.meta.url), 'utf8');
     const domainBuild = buildScript.indexOf("run('pnpm', ['--filter', '@veloway/domain', 'build'])");
-    const expoBuild = buildScript.indexOf("'run:android'");
+    const expoBuild = buildScript.indexOf("['app:assembleRelease', '--no-daemon', '--stacktrace']");
 
     expect(domainBuild).toBeGreaterThan(-1);
     expect(expoBuild).toBeGreaterThan(domainBuild);
   });
 
-  it('allows a cold native build to finish without starving the emulator', () => {
+  it('compiles before QEMU starts so a cold native build cannot starve the emulator', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const buildScript = readFileSync(new URL('./e2e-android-build.mjs', import.meta.url), 'utf8');
+    const emulatorStep = workflow.indexOf('uses: reactivecircus/android-emulator-runner@');
+    const compileStep = workflow.indexOf('run: pnpm e2e:android:build --compile-only');
 
     expect(workflow).toContain('timeout-minutes: 75');
+    expect(compileStep).toBeGreaterThan(-1);
+    expect(emulatorStep).toBeGreaterThan(compileStep);
+    expect(buildScript).toContain("['app:assembleRelease', '--no-daemon', '--stacktrace']");
     expect(buildScript).toContain('timeout: 45 * 60_000');
-    expect(buildScript).toContain("CMAKE_BUILD_PARALLEL_LEVEL: '2'");
-    expect(buildScript).toContain('-Dorg.gradle.workers.max=2');
+    expect(buildScript).toContain("CMAKE_BUILD_PARALLEL_LEVEL: '4'");
+    expect(buildScript).toContain('-Dorg.gradle.workers.max=4');
+    expect(buildScript).toContain("mode === '--install-only'");
   });
 });

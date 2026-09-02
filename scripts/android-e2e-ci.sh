@@ -60,16 +60,9 @@ start_gateway() {
 trap cleanup_e2e EXIT
 
 mkdir -p .artifacts
-docker network inspect ridekorea-local >/dev/null 2>&1 || \
-  docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 ridekorea-local
-pnpm supabase:start
-pnpm supabase:reset
-
 : > gateway-e2e.log
 start_gateway
-echo "Disk space before the native Android build:"
-df -h /
-pnpm e2e:android:build
+pnpm e2e:android:build --install-only
 
 start_recording ridekorea-e2e-main.mp4
 APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs \
