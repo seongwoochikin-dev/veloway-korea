@@ -24,6 +24,11 @@ const MAX_DESCRIPTION_LENGTH = 2_000;
 const MAX_TAG_COUNT = 10;
 const MAX_TAG_LENGTH = 24;
 
+export function createGpxCacheFilename(candidateId: string) {
+  const safeId = candidateId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'route';
+  return `ridekorea-route-${safeId}.gpx`;
+}
+
 export function suggestDifficulty(ascentMeters: number): RouteDifficulty {
   if (ascentMeters > 500) return 'hard';
   if (ascentMeters > 200) return 'moderate';

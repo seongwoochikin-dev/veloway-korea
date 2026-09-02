@@ -2,6 +2,7 @@ import type { RouteCandidate } from '@veloway/domain';
 import { describe, expect, it } from 'vitest';
 import {
   buildSaveRoutePayload,
+  createGpxCacheFilename,
   createDefaultRouteSaveForm,
   suggestDifficulty,
   validateRouteSaveForm,
@@ -31,6 +32,12 @@ const validForm: RouteSaveForm = {
 };
 
 describe('route save form', () => {
+  it('keeps server-provided candidate IDs inside one safe GPX cache filename', () => {
+    expect(createGpxCacheFilename('../../private/session')).toBe('ridekorea-route-______private_session.gpx');
+    expect(createGpxCacheFilename('')).toBe('ridekorea-route-route.gpx');
+    expect(createGpxCacheFilename('a'.repeat(100))).toBe(`ridekorea-route-${'a'.repeat(64)}.gpx`);
+  });
+
   it('suggests difficulty at the ascent boundaries', () => {
     expect(suggestDifficulty(200)).toBe('easy');
     expect(suggestDifficulty(201)).toBe('moderate');

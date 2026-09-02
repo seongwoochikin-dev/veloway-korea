@@ -1,10 +1,18 @@
 begin;
-select plan(12);
+select plan(14);
 
 select has_table('public', 'routes', 'routes exists');
 select has_table('public', 'reports', 'reports exists');
 select has_view('public', 'community_routes', 'community feed view exists');
 select has_view('public', 'my_routes', 'authenticated user route view exists');
+select ok(
+  not has_table_privilege('anon', 'public.my_routes', 'SELECT'),
+  'anonymous users cannot read private route view'
+);
+select ok(
+  has_table_privilege('authenticated', 'public.my_routes', 'SELECT'),
+  'authenticated users may read their filtered route view'
+);
 select policies_are('public', 'routes', array[
   'routes_delete_own', 'routes_insert_own', 'routes_read_authenticated', 'routes_read_public', 'routes_update_own_or_admin'
 ], 'route policies are explicit');

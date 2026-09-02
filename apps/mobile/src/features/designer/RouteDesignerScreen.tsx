@@ -29,6 +29,7 @@ import { GatewayHealthMonitor, type GatewayState } from '@/routing/GatewayHealth
 import { colors } from '@/theme';
 import {
   buildSaveRoutePayload,
+  createGpxCacheFilename,
   createDefaultRouteSaveForm,
   validateRouteSaveForm,
   type RouteDifficulty,
@@ -211,7 +212,7 @@ export function RouteDesignerScreen() {
       return Alert.alert('개발용 경로', '모의 경로는 GPX로 공유할 수 없습니다.');
     }
     if (!(await Sharing.isAvailableAsync())) return Alert.alert('공유 불가', '이 기기에서는 파일 공유를 지원하지 않습니다.');
-    const uri = `${FileSystem.cacheDirectory}ridekorea-route-${candidate.id}.gpx`;
+    const uri = `${FileSystem.cacheDirectory}${createGpxCacheFilename(candidate.id)}`;
     await FileSystem.writeAsStringAsync(uri, serializeGpx('RideKorea 코스', candidate));
     await Sharing.shareAsync(uri, { mimeType: 'application/gpx+xml', UTI: 'com.topografix.gpx' });
   }, [candidates, selected]);
