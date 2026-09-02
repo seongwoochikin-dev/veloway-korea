@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(24);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -211,6 +211,26 @@ select throws_like(
   $$,
   '%row-level security%',
   'reporter cannot resolve their own report'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","user_metadata":{"role":"admin"}}',
+  true
+);
+select is(
+  (select count(*)::integer from public.routes where name = '임시저장 테스트 코스'),
+  0,
+  'user_metadata admin forgery cannot read another user draft'
+);
+select throws_like(
+  $$ select public.moderate_route(
+    (select id from public.reports where reporter_id = '22222222-2222-4222-8222-222222222222'),
+    'hide',
+    'forged admin action'
+  ) $$,
+  '%admin required%',
+  'user_metadata admin forgery cannot moderate a route'
 );
 
 reset role;

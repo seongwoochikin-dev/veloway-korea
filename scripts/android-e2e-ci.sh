@@ -24,6 +24,14 @@ start_recording() {
   record_pid=$!
 }
 
+run_recorded_flow() {
+  local recording_name="$1"
+  shift
+  start_recording "$recording_name"
+  APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs "$@"
+  stop_recording
+}
+
 stop_gateway() {
   if [[ -z "$gateway_pid" ]]; then
     return
@@ -64,22 +72,17 @@ mkdir -p .artifacts
 start_gateway
 pnpm e2e:android:build --install-only
 
-start_recording ridekorea-e2e-main.mp4
-APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs \
-  .maestro/smoke.yml \
-  .maestro/route-design.yml \
-  .maestro/gpx-share.yml \
-  .maestro/authenticated.yml
-stop_recording
+run_recorded_flow ridekorea-e2e-smoke.mp4 .maestro/smoke.yml
+run_recorded_flow ridekorea-e2e-route-design.mp4 .maestro/route-design.yml
+run_recorded_flow ridekorea-e2e-gpx-share.mp4 .maestro/gpx-share.yml
+run_recorded_flow ridekorea-e2e-authenticated.mp4 .maestro/authenticated.yml
 
-start_recording ridekorea-e2e-failures.mp4
 curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/no-route
-APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-no-result.yml
+run_recorded_flow ridekorea-e2e-no-route.mp4 .maestro/route-no-result.yml
 curl -fsS -X POST http://127.0.0.1:4100/__e2e/mode/timeout
-APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/route-timeout.yml
+run_recorded_flow ridekorea-e2e-timeout.mp4 .maestro/route-timeout.yml
 
 stop_gateway
-APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-unavailable.yml
+run_recorded_flow ridekorea-e2e-gateway-unavailable.mp4 .maestro/gateway-unavailable.yml
 start_gateway
-APP_ID=kr.co.ridekr.app.e2e node scripts/maestro-run.mjs .maestro/gateway-recovery.yml
-stop_recording
+run_recorded_flow ridekorea-e2e-gateway-recovery.mp4 .maestro/gateway-recovery.yml

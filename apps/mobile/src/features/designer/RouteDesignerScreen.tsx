@@ -175,11 +175,12 @@ export function RouteDesignerScreen() {
       setCandidates(next);
       setSelected(0);
     } catch (error) {
+      void checkGateway();
       Alert.alert('경로 계산 실패', error instanceof Error ? error.message : '다시 시도해 주세요.');
     } finally {
       setLoading(false);
     }
-  }, [gatewayState, preset, provider, waypoints]);
+  }, [checkGateway, gatewayState, preset, provider, waypoints]);
 
   const locateMe = useCallback(async () => {
     try {

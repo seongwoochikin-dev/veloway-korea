@@ -22,6 +22,8 @@ describe('Android E2E build pipeline', () => {
     expect(script).toContain('trap cleanup_e2e EXIT');
     expect(script).toContain('return 1');
     expect(script).toContain('.maestro/gateway-recovery.yml');
+    expect(script).toContain('run_recorded_flow ridekorea-e2e-authenticated.mp4');
+    expect(script).not.toContain('ridekorea-e2e-main.mp4');
   });
 
   it('builds the shared domain package before a clean-checkout Android bundle', () => {
