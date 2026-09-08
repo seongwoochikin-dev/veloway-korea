@@ -1,6 +1,18 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import net from 'node:net';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +26,21 @@ export const STATE_FILE = path.join(REPOSITORY_ROOT, '.git', 'ridekorea-runtime.
 export const LOG_DIRECTORY = path.join(REPOSITORY_ROOT, '.git', 'ridekorea-logs');
 
 const MOBILE_ENV_FILE = path.join(REPOSITORY_ROOT, 'apps', 'mobile', '.env.local');
+const ANDROID_MANIFEST_FILE = path.join(
+  REPOSITORY_ROOT,
+  'apps',
+  'mobile',
+  'android',
+  'app',
+  'src',
+  'main',
+  'AndroidManifest.xml',
+);
+const ANDROID_DIRECTORY = path.join(REPOSITORY_ROOT, 'apps', 'mobile', 'android');
+const ANDROID_GRADLEW = path.join(ANDROID_DIRECTORY, 'gradlew');
+const ANDROID_AVD_DIRECTORY = process.env.ANDROID_AVD_HOME
+  ?? path.join(process.env.ANDROID_USER_HOME ?? path.join(homedir(), '.android'), 'avd');
+const MINIMUM_EMULATOR_FREE_BYTES = 5 * 1024 ** 3;
 const VALHALLA_COMPOSE = path.join(REPOSITORY_ROOT, 'infra', 'valhalla', 'compose.local.yaml');
 const VALHALLA_DATA = path.join(REPOSITORY_ROOT, 'infra', 'valhalla', 'data');
 const REQUIRED_MOBILE_ENV = [
@@ -39,11 +66,109 @@ export function parseEnvText(text) {
   return values;
 }
 
-export function validateMobileEnvironment(values) {
-  const missing = REQUIRED_MOBILE_ENV.filter((key) => {
-    const value = values[key]?.trim();
-    return !value || /REPLACE_ME|YOUR_PROJECT|REQUIRED/i.test(value);
+function mobileEnvValueNeedsConfiguration(key, value) {
+  const trimmed = value?.trim();
+  if (
+    !trimmed
+    || /REPLACE_ME|YOUR_PROJECT|REQUIRED|PLACEHOLDER|CHANGE_ME|프로젝트|publishable_key|클라이언트_ID/i.test(trimmed)
+  ) return true;
+  if (key !== 'EXPO_PUBLIC_SUPABASE_URL') return false;
+  try {
+    return !['http:', 'https:'].includes(new URL(trimmed).protocol);
+  } catch {
+    return true;
+  }
+}
+
+export function parseNativeNaverClientId(manifestText) {
+  const metadataTags = manifestText.match(/<meta-data\b[^>]*>/g) ?? [];
+  for (const tag of metadataTags) {
+    const name = tag.match(/android:name\s*=\s*["']([^"']+)["']/)?.[1];
+    const value = tag.match(/android:value\s*=\s*["']([^"']+)["']/)?.[1];
+    const isLiteralClientId = typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
+    if (
+      name === 'com.naver.maps.map.CLIENT_ID'
+      && isLiteralClientId
+      && !mobileEnvValueNeedsConfiguration('EXPO_PUBLIC_NAVER_MAP_CLIENT_ID', value)
+    ) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+export function resolveMobileEnvironment(values, sources = {}) {
+  const resolved = { ...values };
+  const updates = {};
+  const updateSources = {};
+  const setIfUsable = (key, value, source) => {
+    if (mobileEnvValueNeedsConfiguration(key, resolved[key]) && !mobileEnvValueNeedsConfiguration(key, value)) {
+      resolved[key] = value.trim();
+      updates[key] = value.trim();
+      updateSources[key] = source;
+    }
+  };
+
+  for (const key of REQUIRED_MOBILE_ENV) setIfUsable(key, sources.processValues?.[key], 'shell');
+  setIfUsable(
+    'EXPO_PUBLIC_NAVER_MAP_CLIENT_ID',
+    parseNativeNaverClientId(sources.nativeAndroidManifestText ?? ''),
+    'android-manifest',
+  );
+
+  const supabaseKeys = ['EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY'];
+  const unresolvedSupabaseKeys = supabaseKeys.filter((key) => mobileEnvValueNeedsConfiguration(key, resolved[key]));
+  const resolvedUrlIsLocal = (() => {
+    try {
+      return ['127.0.0.1', 'localhost'].includes(new URL(resolved.EXPO_PUBLIC_SUPABASE_URL).hostname);
+    } catch {
+      return false;
+    }
+  })();
+  if (unresolvedSupabaseKeys.length === 2 || (unresolvedSupabaseKeys.length === 1 && resolvedUrlIsLocal)) {
+    const localSupabase = parseEnvText(sources.supabaseStatusText ?? '');
+    const localUrl = localSupabase.API_URL;
+    const localPublishableKey = localSupabase.PUBLISHABLE_KEY;
+    if (
+      !mobileEnvValueNeedsConfiguration('EXPO_PUBLIC_SUPABASE_URL', localUrl)
+      && !mobileEnvValueNeedsConfiguration('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY', localPublishableKey)
+    ) {
+      resolved.EXPO_PUBLIC_SUPABASE_URL = localUrl.trim();
+      resolved.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY = localPublishableKey.trim();
+      updates.EXPO_PUBLIC_SUPABASE_URL = localUrl.trim();
+      updates.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY = localPublishableKey.trim();
+      updateSources.EXPO_PUBLIC_SUPABASE_URL = 'local-supabase';
+      updateSources.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'local-supabase';
+    }
+  }
+
+  return { values: resolved, updates, updateSources };
+}
+
+export function updateEnvText(text, updates) {
+  const entries = new Map(Object.entries(updates));
+  const updatedKeys = new Set();
+  const lines = text.split(/\r?\n/).map((line) => {
+    const separator = line.indexOf('=');
+    if (separator < 1) return line;
+    const key = line.slice(0, separator).trim();
+    if (!entries.has(key)) return line;
+    const value = entries.get(key);
+    if (/[\r\n]/.test(value)) throw new Error(`환경 변수 ${key} 값에 줄바꿈을 사용할 수 없습니다.`);
+    updatedKeys.add(key);
+    return `${key}=${value}`;
   });
+  while (lines.length > 0 && lines.at(-1) === '') lines.pop();
+  for (const [key, value] of entries) {
+    if (updatedKeys.has(key)) continue;
+    if (/[\r\n]/.test(value)) throw new Error(`환경 변수 ${key} 값에 줄바꿈을 사용할 수 없습니다.`);
+    lines.push(`${key}=${value}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+export function validateMobileEnvironment(values) {
+  const missing = REQUIRED_MOBILE_ENV.filter((key) => mobileEnvValueNeedsConfiguration(key, values[key]));
   const routingUrl = values.EXPO_PUBLIC_ROUTING_API_URL || 'http://localhost:4100';
   let routingUrlValid = false;
   let supabaseUrlValid = false;
@@ -73,6 +198,14 @@ export function parseAdbDevices(output) {
     const match = line.trim().match(/^(\S+)\s+(device|offline|unauthorized)\b/);
     return match ? [{ serial: match[1], state: match[2] }] : [];
   });
+}
+
+export function emulatorNeedsDiskCleanup(availableBytes) {
+  return !Number.isFinite(availableBytes) || availableBytes < MINIMUM_EMULATOR_FREE_BYTES;
+}
+
+export function shouldTryAndroidBuildCleanup(availableBytes, sharesFilesystemWithRepository) {
+  return emulatorNeedsDiskCleanup(availableBytes) && sharesFilesystemWithRepository;
 }
 
 export function validateGatewayHealth(payload) {
@@ -116,6 +249,49 @@ function command(commandName, args, options = {}) {
 function commandAvailable(commandName, args = ['--version']) {
   const result = spawnSync(commandName, args, { stdio: 'ignore', timeout: 10_000 });
   return !result.error && result.status === 0;
+}
+
+function localSupabaseStatus() {
+  const result = spawnSync('pnpm', ['exec', 'supabase', 'status', '-o', 'env'], {
+    cwd: REPOSITORY_ROOT,
+    encoding: 'utf8',
+    timeout: 30_000,
+    stdio: 'pipe',
+    env: process.env,
+  });
+  return !result.error && result.status === 0 ? result.stdout ?? '' : '';
+}
+
+function availableDiskBytes(targetPath) {
+  const stats = statfsSync(targetPath);
+  return Number(stats.bavail) * Number(stats.bsize);
+}
+
+function ensureEmulatorDiskSpace() {
+  const diskTarget = existsSync(ANDROID_AVD_DIRECTORY) ? ANDROID_AVD_DIRECTORY : path.dirname(ANDROID_AVD_DIRECTORY);
+  let availableBytes = availableDiskBytes(diskTarget);
+  const sharesFilesystemWithRepository = statSync(diskTarget).dev === statSync(REPOSITORY_ROOT).dev;
+  if (
+    shouldTryAndroidBuildCleanup(availableBytes, sharesFilesystemWithRepository)
+    && existsSync(ANDROID_GRADLEW)
+  ) {
+    console.log('! 에뮬레이터 디스크 공간이 부족해 재생성 가능한 Android 빌드 산출물을 정리합니다.');
+    const clean = spawnSync(ANDROID_GRADLEW, ['-p', ANDROID_DIRECTORY, 'clean', '--no-daemon'], {
+      cwd: REPOSITORY_ROOT,
+      encoding: 'utf8',
+      timeout: 5 * 60_000,
+      stdio: 'ignore',
+      env: process.env,
+    });
+    if (clean.error || clean.status !== 0) console.warn('! Android 빌드 산출물 자동 정리에 실패해 현재 여유 공간을 다시 확인합니다.');
+    availableBytes = availableDiskBytes(diskTarget);
+  }
+  if (emulatorNeedsDiskCleanup(availableBytes)) {
+    throw new Error(
+      `Android 에뮬레이터를 시작할 디스크 공간이 부족합니다: ${(availableBytes / 1024 ** 3).toFixed(1)} GiB 사용 가능, `
+      + '최소 5 GiB 필요. 불필요한 파일을 정리한 뒤 다시 실행하세요.',
+    );
+  }
 }
 
 async function requestJson(url, options = {}, timeoutMs = 5_000) {
@@ -235,17 +411,77 @@ function ensureTools() {
   console.log(`✓ 개발 도구: ${checks.map(([name]) => name).join(', ')}`);
 }
 
-function checkMobileEnvironment() {
-  if (!existsSync(MOBILE_ENV_FILE)) throw new Error('apps/mobile/.env.local 파일이 없습니다. .env.example을 참고해 생성하세요.');
-  const result = validateMobileEnvironment(parseEnvText(readFileSync(MOBILE_ENV_FILE, 'utf8')));
+function ensureMobileEnvironment({ startLocalSupabase = false } = {}) {
+  const originalText = existsSync(MOBILE_ENV_FILE) ? readFileSync(MOBILE_ENV_FILE, 'utf8') : '';
+  const originalValues = parseEnvText(originalText);
+  const nativeAndroidManifestText = existsSync(ANDROID_MANIFEST_FILE) ? readFileSync(ANDROID_MANIFEST_FILE, 'utf8') : '';
+  let supabaseStatusText = '';
+  let resolution = resolveMobileEnvironment(originalValues, {
+    processValues: process.env,
+    nativeAndroidManifestText,
+    supabaseStatusText,
+  });
+
+  let unresolvedSupabase = [
+    'EXPO_PUBLIC_SUPABASE_URL',
+    'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+  ].filter((key) => mobileEnvValueNeedsConfiguration(key, resolution.values[key]));
+  const configuredUrlIsLocal = (() => {
+    try {
+      return ['127.0.0.1', 'localhost'].includes(new URL(resolution.values.EXPO_PUBLIC_SUPABASE_URL).hostname);
+    } catch {
+      return false;
+    }
+  })();
+  const canUseLocalSupabase = unresolvedSupabase.length === 2 || (unresolvedSupabase.length === 1 && configuredUrlIsLocal);
+  if (canUseLocalSupabase) {
+    supabaseStatusText = localSupabaseStatus();
+    resolution = resolveMobileEnvironment(originalValues, {
+      processValues: process.env,
+      nativeAndroidManifestText,
+      supabaseStatusText,
+    });
+    unresolvedSupabase = [
+      'EXPO_PUBLIC_SUPABASE_URL',
+      'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+    ].filter((key) => mobileEnvValueNeedsConfiguration(key, resolution.values[key]));
+  }
+  if (startLocalSupabase && canUseLocalSupabase && unresolvedSupabase.length > 0 && !supabaseStatusText) {
+    console.log('! 로컬 Supabase 공개 설정을 만들기 위해 개발 스택을 시작합니다.');
+    command('pnpm', ['supabase:start'], { timeout: 5 * 60_000 });
+    supabaseStatusText = localSupabaseStatus();
+    resolution = resolveMobileEnvironment(originalValues, {
+      processValues: process.env,
+      nativeAndroidManifestText,
+      supabaseStatusText,
+    });
+  }
+
+  const repairedKeys = Object.keys(resolution.updates);
+  if (repairedKeys.length > 0) {
+    mkdirSync(path.dirname(MOBILE_ENV_FILE), { recursive: true });
+    writeFileSync(MOBILE_ENV_FILE, updateEnvText(originalText, resolution.updates), { mode: 0o600 });
+    console.log(
+      `✓ 모바일 환경 자동 복구: ${repairedKeys.map((key) => `${key}(${resolution.updateSources[key]})`).join(', ')}`,
+    );
+  }
+  if (existsSync(MOBILE_ENV_FILE)) chmodSync(MOBILE_ENV_FILE, 0o600);
+
+  const writtenValues = existsSync(MOBILE_ENV_FILE) ? parseEnvText(readFileSync(MOBILE_ENV_FILE, 'utf8')) : {};
+  const finalValues = resolveMobileEnvironment(writtenValues, { processValues: process.env }).values;
+  const result = validateMobileEnvironment(finalValues);
   if (!result.ok) {
     const details = [];
     if (result.missing.length > 0) details.push(`누락 또는 자리표시자: ${result.missing.join(', ')}`);
     if (!result.routingUrlValid) details.push('EXPO_PUBLIC_ROUTING_API_URL 형식 오류');
     if (!result.supabaseUrlValid) details.push('EXPO_PUBLIC_SUPABASE_URL 형식 오류');
-    throw new Error(`모바일 환경 설정이 올바르지 않습니다. ${details.join('; ')}`);
+    throw new Error(
+      `모바일 환경 설정이 올바르지 않습니다. ${details.join('; ')}. `
+      + '공개 설정만 apps/mobile/.env.local에 입력하세요. 로컬 Supabase 값이 없으면 pnpm supabase:start 후 pnpm app:env를 실행하세요.',
+    );
   }
   console.log('✓ 모바일 환경 변수: 필수 공개 설정 존재 및 형식 정상');
+  return finalValues;
 }
 
 async function ensureAndroidDevice() {
@@ -260,6 +496,7 @@ async function ensureAndroidDevice() {
 
   const avds = command('emulator', ['-list-avds']).split(/\r?\n/).filter(Boolean);
   if (!avds.includes(DEFAULT_AVD)) throw new Error(`AVD ${DEFAULT_AVD}가 없습니다. 사용 가능: ${avds.join(', ') || '없음'}`);
+  ensureEmulatorDiskSpace();
   mkdirSync(LOG_DIRECTORY, { recursive: true });
   const descriptor = openSync(path.join(LOG_DIRECTORY, 'emulator.log'), 'a', 0o600);
   const child = spawn('emulator', ['-avd', DEFAULT_AVD, '-netdelay', 'none', '-netspeed', 'full'], {
@@ -358,10 +595,10 @@ async function runDeterministicChecks() {
   console.log('✓ 타입 검사와 단위·통합 테스트');
 }
 
-export async function runAppCheck({ runTests = true } = {}) {
+export async function runAppCheck({ runTests = true, startLocalSupabase = false } = {}) {
   if (runTests) await runDeterministicChecks();
   ensureTools();
-  checkMobileEnvironment();
+  ensureMobileEnvironment({ startLocalSupabase });
   const serial = await ensureAndroidDevice();
   await ensureValhalla();
   await ensureGateway();
@@ -384,7 +621,7 @@ async function ensureMetro() {
 }
 
 export async function runAppDev() {
-  const serial = await runAppCheck();
+  const serial = await runAppCheck({ startLocalSupabase: true });
   command('pnpm', ['review:claude:changed'], { stdio: 'inherit', timeout: 15 * 60_000 });
   await ensureMetro();
   configureAdbReverse(serial, await portIsOpen(54321));
@@ -441,6 +678,7 @@ async function main() {
   const action = process.argv[2] ?? 'check';
   if (action === 'check') return runAppCheck();
   if (action === 'dev') return runAppDev();
+  if (action === 'env') return ensureMobileEnvironment();
   if (action === 'status') return showStatus();
   if (action === 'stop') return stopOwnedProcesses();
   throw new Error(`알 수 없는 app runtime 명령: ${action}`);

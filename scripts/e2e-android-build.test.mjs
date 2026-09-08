@@ -16,6 +16,7 @@ describe('Android E2E build pipeline', () => {
   it('runs the Android E2E body as one fail-fast shell script', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const script = readFileSync(new URL('./android-e2e-ci.sh', import.meta.url), 'utf8');
+    const maestroRunner = readFileSync(new URL('./maestro-run.mjs', import.meta.url), 'utf8');
 
     expect(workflow).toContain('script: scripts/android-e2e-ci.sh');
     expect(script).toContain('set -euo pipefail');
@@ -24,6 +25,7 @@ describe('Android E2E build pipeline', () => {
     expect(script).toContain('.maestro/gateway-recovery.yml');
     expect(script).toContain('run_recorded_flow ridekorea-e2e-authenticated.mp4');
     expect(script).not.toContain('ridekorea-e2e-main.mp4');
+    expect(maestroRunner).toContain("requireCommand('maestro', ['--version'], 60_000)");
   });
 
   it('builds the shared domain package before a clean-checkout Android bundle', () => {

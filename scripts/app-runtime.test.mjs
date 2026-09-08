@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emulatorNeedsDiskCleanup,
   parseAdbDevices,
   parseEnvText,
   parseLinuxProcessStartTime,
+  parseNativeNaverClientId,
+  resolveMobileEnvironment,
+  shouldTryAndroidBuildCleanup,
+  updateEnvText,
   validateGatewayCanary,
   validateGatewayHealth,
   validateMobileEnvironment,
@@ -23,6 +28,117 @@ describe('RideKorea app runtime checks', () => {
       EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'REPLACE_ME',
       EXPO_PUBLIC_SUPABASE_URL: 'not-a-url',
     }).ok).toBe(false);
+  });
+
+  it('recovers placeholder mobile values from safe local public configuration', () => {
+    const resolution = resolveMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'REPLACE_ME',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://YOUR_PROJECT.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_REPLACE_ME',
+    }, {
+      nativeAndroidManifestText: `
+        <meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="naver-public-client" />
+      `,
+      supabaseStatusText: `
+        API_URL="http://127.0.0.1:54321"
+        PUBLISHABLE_KEY="sb_publishable_local_public"
+        SECRET_KEY="must-not-be-copied"
+      `,
+    });
+
+    expect(resolution.values).toMatchObject({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'naver-public-client',
+      EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_public',
+    });
+    expect(resolution.updates).not.toHaveProperty('SECRET_KEY');
+  });
+
+  it('preserves valid mobile settings instead of replacing them with local defaults', () => {
+    const values = {
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'configured-naver-client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://configured.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_configured',
+    };
+    expect(resolveMobileEnvironment(values, {
+      processValues: {
+        EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'different-client',
+        EXPO_PUBLIC_SUPABASE_URL: 'https://different.supabase.co',
+        EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_different',
+      },
+      nativeAndroidManifestText: '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="native-client" />',
+      supabaseStatusText: 'API_URL="http://127.0.0.1:54321"\nPUBLISHABLE_KEY="sb_publishable_local"',
+    })).toEqual({ values, updates: {}, updateSources: {} });
+  });
+
+  it('updates env files without dropping unrelated values or comments', () => {
+    expect(updateEnvText('# local only\nA=one\nEXPO_PUBLIC_NAVER_MAP_CLIENT_ID=REPLACE_ME\n', {
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'recovered-client',
+      EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+    })).toBe(
+      '# local only\nA=one\nEXPO_PUBLIC_NAVER_MAP_CLIENT_ID=recovered-client\nEXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321\n',
+    );
+  });
+
+  it('updates every duplicate env definition so last-value parsing cannot bypass validation', () => {
+    const updated = updateEnvText(
+      'EXPO_PUBLIC_NAVER_MAP_CLIENT_ID=old\nEXPO_PUBLIC_NAVER_MAP_CLIENT_ID=REPLACE_ME\n',
+      { EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'recovered-client' },
+    );
+    expect(updated).toBe(
+      'EXPO_PUBLIC_NAVER_MAP_CLIENT_ID=recovered-client\nEXPO_PUBLIC_NAVER_MAP_CLIENT_ID=recovered-client\n',
+    );
+    expect(parseEnvText(updated).EXPO_PUBLIC_NAVER_MAP_CLIENT_ID).toBe('recovered-client');
+  });
+
+  it('rejects line breaks in repaired env values', () => {
+    expect(() => updateEnvText('', { EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'valid\nINJECTED=value' }))
+      .toThrow('줄바꿈을 사용할 수 없습니다');
+  });
+
+  it('reads the public client ID from a generated Android manifest', () => {
+    expect(parseNativeNaverClientId(
+      '<meta-data android:value="native-client" android:name="com.naver.maps.map.CLIENT_ID" />',
+    )).toBe('native-client');
+    expect(parseNativeNaverClientId(
+      '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="NAVER_CLIENT_ID_REQUIRED" />',
+    )).toBeUndefined();
+    expect(parseNativeNaverClientId(
+      '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="@string/naver_map_client_id" />',
+    )).toBeUndefined();
+    expect(parseNativeNaverClientId(
+      '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="${NAVER_CLIENT_ID}" />',
+    )).toBeUndefined();
+  });
+
+  it('cleans generated Android outputs only when emulator disk space is below 5 GiB', () => {
+    expect(emulatorNeedsDiskCleanup(4.9 * 1024 ** 3)).toBe(true);
+    expect(emulatorNeedsDiskCleanup(5 * 1024 ** 3)).toBe(false);
+    expect(emulatorNeedsDiskCleanup(Number.NaN)).toBe(true);
+    expect(shouldTryAndroidBuildCleanup(4.9 * 1024 ** 3, true)).toBe(true);
+    expect(shouldTryAndroidBuildCleanup(4.9 * 1024 ** 3, false)).toBe(false);
+  });
+
+  it('does not combine a remote Supabase URL with a local publishable key', () => {
+    const resolution = resolveMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'configured-client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://remote.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'REPLACE_ME',
+    }, {
+      supabaseStatusText: 'API_URL="http://127.0.0.1:54321"\nPUBLISHABLE_KEY="sb_publishable_local"',
+    });
+    expect(resolution.values.EXPO_PUBLIC_SUPABASE_URL).toBe('https://remote.supabase.co');
+    expect(resolution.values.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY).toBe('REPLACE_ME');
+    expect(resolution.updates).toEqual({});
+  });
+
+  it('keeps unresolved Supabase placeholders unresolved when local status is unavailable', () => {
+    const resolution = resolveMobileEnvironment({
+      EXPO_PUBLIC_SUPABASE_URL: 'https://YOUR_PROJECT.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_REPLACE_ME',
+    }, { supabaseStatusText: 'not parseable' });
+    expect(resolution.updates).toEqual({});
+    expect(validateMobileEnvironment(resolution.values).ok).toBe(false);
   });
 
   it('distinguishes ready, offline, and unauthorized adb devices', () => {

@@ -4,10 +4,10 @@
     {
       "id": "app-launch-tabs",
       "title": "앱 실행과 네 개 탭 이동",
-      "automated": [".maestro/smoke.yml"],
+      "automated": ["scripts/app-runtime.test.mjs", ".maestro/smoke.yml"],
       "live": [],
       "manual": ["Android와 iOS에서 탭 제목과 뒤로 가기 확인"],
-      "failureCases": ["Metro 연결 끊김", "개발 빌드 미설치"]
+      "failureCases": ["모바일 환경 누락", "에뮬레이터 디스크 부족", "Metro 연결 끊김", "개발 빌드 미설치"]
     },
     {
       "id": "route-design",

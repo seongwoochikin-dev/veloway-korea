@@ -22,7 +22,9 @@ pnpm install
 pnpm app:dev
 ```
 
-`app:dev`는 타입·테스트, 환경, 에뮬레이터, Valhalla, 게이트웨이와 실제 경로 canary를 통과한 뒤 RideKorea를 엽니다. 상태만 보려면 `pnpm app:status`, 종료하려면 `pnpm app:stop`을 사용합니다.
+`app:dev`는 타입·테스트와 도구 검사를 마친 뒤 복구 가능한 로컬 공개 환경 설정을 채우고, 에뮬레이터, Valhalla, 게이트웨이와 실제 경로 canary를 통과한 다음 RideKorea를 엽니다. 환경만 확인하려면 `pnpm app:env`, 상태만 보려면 `pnpm app:status`, 종료하려면 `pnpm app:stop`을 사용합니다.
+
+Android 개발 APK가 필요하면 `pnpm app:android:build`를 사용합니다. 이 명령은 중복·전체 ABI·무제한 빌드를 막는 로컬 가드를 거치며, 네이티브 설정을 실제로 바꾼 경우에만 `pnpm app:android:rebuild`가 필요합니다.
 
 Valhalla 그래프를 준비하기 전에는 개발 전용 모의 공급자로 앱→게이트웨이→지도 경로선 흐름을 확인할 수 있습니다. 반환 경로는 직선 기반 시각 테스트 데이터이며 실제 주행에 사용하면 안 됩니다.
 

@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "dev": "expo start --dev-client",
-    "android": "expo run:android",
+    "android": "node ../../scripts/android-build-guard.mjs build",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",

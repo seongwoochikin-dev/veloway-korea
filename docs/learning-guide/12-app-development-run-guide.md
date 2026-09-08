@@ -14,7 +14,7 @@ cd "/home/swoo/Documents/ChatGPT/ride-kr"
 pnpm app:dev
 ```
 
-이 명령은 타입·테스트, 환경 변수, 에뮬레이터, Valhalla, 라우팅 게이트웨이, 실제 한강 경로, Android 포트 연결을 검사한 뒤 Metro와 RideKorea를 엽니다. 결정적인 검사가 실패하면 고장 난 상태로 앱을 열지 않습니다.
+이 명령은 타입·테스트와 도구 검사를 마친 뒤 복구 가능한 로컬 공개 환경 변수를 채우고, 에뮬레이터, Valhalla, 라우팅 게이트웨이, 실제 한강 경로, Android 포트 연결을 검사한 다음 Metro와 RideKorea를 엽니다. 결정적인 검사가 실패하면 고장 난 상태로 앱을 열지 않습니다.
 
 ## 최초 1회 준비
 
@@ -63,6 +63,16 @@ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=publishable_key
 EXPO_PUBLIC_ROUTING_API_URL=http://localhost:4100
 EXPO_PUBLIC_NAVER_MAP_CLIENT_ID=네이버_클라이언트_ID
 ```
+
+`pnpm app:dev`와 `pnpm app:env`는 자리표시자나 누락 값을 발견하면 셸의 유효한 `EXPO_PUBLIC_*` 값, 기존 Android 개발 빌드의 공개 Naver Client ID, 로컬 `supabase status -o env`의 URL과 publishable key 순서로 복구합니다. 유효한 기존 값은 덮어쓰지 않으며 secret/service-role 키는 읽거나 복사하지 않습니다. `app:dev`는 로컬 Supabase 설정이 아직 생성되지 않았다면 개발 스택을 시작할 수 있지만, 환경만 검사하는 `app:env`는 서비스를 시작하지 않습니다.
+
+환경만 미리 복구하고 검사할 수 있습니다.
+
+```bash
+pnpm app:env
+```
+
+복구할 원본이 없는 Naver Client ID는 Naver Cloud Console에서 발급받아 직접 입력해야 합니다. 이 경우 `pnpm app:env`가 계속 실패하도록 두어 잘못된 ID로 네이티브 빌드를 만들지 않습니다.
 
 다음 값은 절대 모바일 환경 파일에 넣지 않습니다.
 
@@ -116,6 +126,7 @@ pnpm app:dev
 ```text
 ✓ 타입 검사와 단위·통합 테스트
 ✓ 개발 도구
+✓ 모바일 환경 자동 복구 (필요한 경우에만 표시)
 ✓ 모바일 환경 변수
 ✓ Android 기기 또는 에뮬레이터
 ✓ Valhalla healthy
@@ -176,6 +187,7 @@ pnpm test:e2e:android
 |---|---|
 | TypeScript 화면·상태·문구 | Fast Refresh 또는 `pnpm app:dev` |
 | 네이티브 패키지, Expo plugin, `app.config.ts` | `pnpm app:android:rebuild` |
+| 개발 APK만 다시 컴파일·설치 | `pnpm app:android:build` |
 | 라우팅 게이트웨이 코드 | `pnpm app:stop` 후 `pnpm app:dev` |
 | DB migration·RLS·RPC | `pnpm supabase:reset`, `pnpm supabase:test`, `pnpm supabase:advisors` |
 | OSM PBF·Valhalla 설정 | 그래프 재생성 후 `pnpm valhalla:smoke` |
@@ -183,7 +195,18 @@ pnpm test:e2e:android
 
 `pnpm verify:full`은 로컬 Supabase DB를 초기화합니다. 보존할 로컬 데이터가 없는 테스트 환경에서만 실행합니다.
 
-`app:android:rebuild`와 `e2e:android:build`는 Git에서 제외된 `apps/mobile/android` 생성 폴더를 각각 일반 앱 또는 E2E 앱 설정으로 다시 만듭니다. 소스 코드는 지우지 않지만 Gradle 빌드 캐시는 다시 만들어질 수 있습니다.
+### Android 빌드 시간 가드
+
+`app:android:build`와 `app:android:rebuild`는 모든 로컬 세션에서 같은 빌드 가드를 사용합니다. 가드는 다음 조건을 강제합니다.
+
+- 전체 실행 시간이 12분을 넘으면 빌드 프로세스 그룹을 종료합니다.
+- 시작 전 여유 공간이 8 GiB 미만이면 즉시 실패하고, 실행 중 2 GiB 미만으로 줄어도 중단합니다.
+- 연결된 Android 기기에 필요한 ABI 하나만 빌드합니다. 연결 기기가 없으면 `x86_64` 에뮬레이터용으로 제한합니다.
+- 동시에 두 Android 빌드를 실행하지 않습니다.
+- 성공한 네이티브 설정의 지문을 `.git`에 보관합니다. 다른 대화 세션이 같은 설정으로 `rebuild`를 다시 요청해도 clean 단계를 생략합니다.
+- APK만 빌드·설치하고 Metro를 장시간 붙잡지 않습니다. 실행은 `pnpm app:dev`가 담당합니다.
+
+`app:android:rebuild`는 Git에서 제외된 `apps/mobile/android` 생성 폴더를 일반 앱 설정으로 다시 만들 수 있습니다. `--force-clean`은 자동으로 사용하지 말고, 가드가 생략한 clean 빌드를 사람이 명시적으로 요구한 경우에만 사용합니다. `e2e:android:build`는 별도의 CI/E2E 명령이므로 일상 개발 빌드로 사용하지 않습니다.
 
 ## E2E 전용 앱
 
@@ -246,6 +269,8 @@ emulator -list-avds
 
 AVD가 꺼져 있으면 `pnpm app:dev`가 `Pixel_7`을 자동 부팅합니다. `offline`이면 에뮬레이터를 정상 종료한 뒤 다시 시작합니다. `unauthorized`인 실제 기기는 USB 디버깅 승인 창을 확인합니다.
 
+에뮬레이터 시작에 필요한 여유 공간이 5 GiB보다 적으면 `app:dev`가 먼저 Gradle의 재생성 가능한 Android 빌드 산출물을 정리합니다. 정리 후에도 부족하면 소스나 AVD 데이터를 임의로 지우지 않고 현재 여유 공간을 표시해 중단합니다.
+
 ### 시스템 이미지 다운로드 404
 
 Android Studio SDK Manager에서 Beta/Preview/16KB 실험 이미지를 해제하고 안정 API의 `Google APIs x86_64` 이미지를 선택합니다. 실패한 beta URL을 반복 다운로드하지 않습니다.
@@ -254,7 +279,7 @@ Android Studio SDK Manager에서 Beta/Preview/16KB 실험 이미지를 해제하
 
 ```bash
 adb shell pm list packages | rg ridekr
-pnpm app:android:rebuild
+pnpm app:android:build
 ```
 
 이미 설치됐다면 다음처럼 직접 엽니다.
