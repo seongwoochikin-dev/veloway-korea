@@ -129,6 +129,7 @@ jobs:
         if: always()
         with:
           name: android-e2e-artifacts
+          include-hidden-files: true
           path: |
             .artifacts/**
             gateway-e2e.log

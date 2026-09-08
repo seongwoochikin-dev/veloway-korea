@@ -295,6 +295,13 @@ async function runAndroidBuild(args = process.argv.slice(2)) {
     ], { deadline, env: gradleEnvironment });
 
     if (!existsSync(DEBUG_APK)) throw new Error(`Android APK 결과를 찾지 못했습니다: ${DEBUG_APK}`);
+    writeFileSync(BUILD_STATE_FILE, `${JSON.stringify({
+      nativeFingerprint: fingerprint,
+      architecture: target.architecture,
+      completedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    }, null, 2)}\n`, { mode: 0o600 });
+
     const installSerial = target.serial ?? readyAndroidDevices()[0];
     if (!noInstall && installSerial) {
       await runGuardedStep('Android APK 설치', 'adb', ['-s', installSerial, 'install', '-r', DEBUG_APK], { deadline });
@@ -302,12 +309,6 @@ async function runAndroidBuild(args = process.argv.slice(2)) {
       console.log('! 연결된 Android 기기가 없어 APK 설치는 생략했습니다. pnpm app:dev로 기기를 준비한 뒤 다시 실행하세요.');
     }
 
-    writeFileSync(BUILD_STATE_FILE, `${JSON.stringify({
-      nativeFingerprint: fingerprint,
-      architecture: target.architecture,
-      completedAt: new Date().toISOString(),
-      durationMs: Date.now() - startedAt,
-    }, null, 2)}\n`, { mode: 0o600 });
     console.log(`\n✓ Android 빌드 완료: ${((Date.now() - startedAt) / 1_000).toFixed(1)}초`);
     console.log(`APK: ${path.relative(REPOSITORY_ROOT, DEBUG_APK)}`);
   } finally {

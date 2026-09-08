@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ANDROID_BUILD_TIMEOUT_MS,
@@ -11,6 +12,14 @@ import {
 } from './android-build-guard.mjs';
 
 describe('Android build guard', () => {
+  it('routes both public Android build commands through the guard', () => {
+    const rootPackage = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const mobilePackage = JSON.parse(readFileSync(new URL('../apps/mobile/package.json', import.meta.url), 'utf8'));
+    expect(rootPackage.scripts['app:android:build']).toBe('node scripts/android-build-guard.mjs build');
+    expect(rootPackage.scripts['app:android:rebuild']).toBe('node scripts/android-build-guard.mjs rebuild');
+    expect(mobilePackage.scripts.android).toBe('node ../../scripts/android-build-guard.mjs build');
+  });
+
   it('fails before building when less than 8 GiB is available', () => {
     expect(() => assertBuildCanStart(MINIMUM_BUILD_START_BYTES - 1)).toThrow(/시작하지 않았습니다/);
     expect(() => assertBuildCanStart(MINIMUM_BUILD_START_BYTES)).not.toThrow();

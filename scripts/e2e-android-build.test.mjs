@@ -26,6 +26,7 @@ describe('Android E2E build pipeline', () => {
     expect(script).toContain('run_recorded_flow ridekorea-e2e-authenticated.mp4');
     expect(script).not.toContain('ridekorea-e2e-main.mp4');
     expect(maestroRunner).toContain("requireCommand('maestro', ['--version'], 60_000)");
+    expect(workflow).toContain('include-hidden-files: true');
   });
 
   it('builds the shared domain package before a clean-checkout Android bundle', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   emulatorNeedsDiskCleanup,
+  ensureMobileEnvironment,
+  nearestExistingPath,
   parseAdbDevices,
   parseEnvText,
   parseLinuxProcessStartTime,
@@ -27,6 +32,11 @@ describe('RideKorea app runtime checks', () => {
     expect(validateMobileEnvironment({
       EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'REPLACE_ME',
       EXPO_PUBLIC_SUPABASE_URL: 'not-a-url',
+    }).ok).toBe(false);
+    expect(validateMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://project.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_must_be_rejected',
     }).ok).toBe(false);
   });
 
@@ -117,6 +127,7 @@ describe('RideKorea app runtime checks', () => {
     expect(emulatorNeedsDiskCleanup(Number.NaN)).toBe(true);
     expect(shouldTryAndroidBuildCleanup(4.9 * 1024 ** 3, true)).toBe(true);
     expect(shouldTryAndroidBuildCleanup(4.9 * 1024 ** 3, false)).toBe(false);
+    expect(nearestExistingPath(path.join(tmpdir(), 'missing', 'nested'))).toBe(tmpdir());
   });
 
   it('does not combine a remote Supabase URL with a local publishable key', () => {
@@ -139,6 +150,85 @@ describe('RideKorea app runtime checks', () => {
     }, { supabaseStatusText: 'not parseable' });
     expect(resolution.updates).toEqual({});
     expect(validateMobileEnvironment(resolution.values).ok).toBe(false);
+  });
+
+  it('creates a missing mobile env file with public values and mode 0600', () => {
+    const fixture = mkdtempSync(path.join(tmpdir(), 'ridekorea-app-env-'));
+    const mobileEnvFile = path.join(fixture, 'mobile', '.env.local');
+    const androidManifestFile = path.join(fixture, 'AndroidManifest.xml');
+    writeFileSync(
+      androidManifestFile,
+      '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="native-client" />',
+    );
+    try {
+      const values = ensureMobileEnvironment({
+        mobileEnvFile,
+        androidManifestFile,
+        processValues: {},
+        readLocalSupabaseStatus: () => (
+          'API_URL="http://127.0.0.1:54321"\nPUBLISHABLE_KEY="sb_publishable_local_public"'
+        ),
+        startSupabase: () => { throw new Error('must not start'); },
+      });
+      expect(values).toMatchObject({
+        EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'native-client',
+        EXPO_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+        EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_public',
+      });
+      expect(Object.keys(parseEnvText(readFileSync(mobileEnvFile, 'utf8'))).sort()).toEqual([
+        'EXPO_PUBLIC_NAVER_MAP_CLIENT_ID',
+        'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+        'EXPO_PUBLIC_SUPABASE_URL',
+      ]);
+      expect(statSync(mobileEnvFile).mode & 0o777).toBe(0o600);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it('does not start Supabase or partially create a file when app:env cannot recover values', () => {
+    const fixture = mkdtempSync(path.join(tmpdir(), 'ridekorea-app-env-failure-'));
+    const mobileEnvFile = path.join(fixture, '.env.local');
+    let startCalls = 0;
+    try {
+      expect(() => ensureMobileEnvironment({
+        mobileEnvFile,
+        androidManifestFile: path.join(fixture, 'missing-manifest.xml'),
+        processValues: {},
+        readLocalSupabaseStatus: () => '',
+        startSupabase: () => { startCalls += 1; },
+      })).toThrow(/pnpm supabase:start/);
+      expect(startCalls).toBe(0);
+      expect(existsSync(mobileEnvFile)).toBe(false);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it('starts Supabase only for the app:dev recovery mode and then re-resolves public values', () => {
+    const fixture = mkdtempSync(path.join(tmpdir(), 'ridekorea-app-dev-env-'));
+    const mobileEnvFile = path.join(fixture, '.env.local');
+    const androidManifestFile = path.join(fixture, 'AndroidManifest.xml');
+    writeFileSync(
+      androidManifestFile,
+      '<meta-data android:name="com.naver.maps.map.CLIENT_ID" android:value="native-client" />',
+    );
+    let started = false;
+    try {
+      expect(ensureMobileEnvironment({
+        startLocalSupabase: true,
+        mobileEnvFile,
+        androidManifestFile,
+        processValues: {},
+        readLocalSupabaseStatus: () => started
+          ? 'API_URL="http://127.0.0.1:54321"\nPUBLISHABLE_KEY="sb_publishable_started_public"'
+          : '',
+        startSupabase: () => { started = true; },
+      })).toMatchObject({ EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_started_public' });
+      expect(started).toBe(true);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 
   it('distinguishes ready, offline, and unauthorized adb devices', () => {
