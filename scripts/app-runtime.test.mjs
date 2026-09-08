@@ -38,6 +38,16 @@ describe('RideKorea app runtime checks', () => {
       EXPO_PUBLIC_SUPABASE_URL: 'https://project.supabase.co',
       EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_must_be_rejected',
     }).ok).toBe(false);
+    expect(validateMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://REPLACE_ME.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_configured',
+    }).ok).toBe(false);
+    expect(validateMobileEnvironment({
+      EXPO_PUBLIC_NAVER_MAP_CLIENT_ID: 'client',
+      EXPO_PUBLIC_SUPABASE_URL: 'https://project.supabase.co',
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'eyJlegacy.anon.jwt',
+    }).ok).toBe(false);
   });
 
   it('recovers placeholder mobile values from safe local public configuration', () => {

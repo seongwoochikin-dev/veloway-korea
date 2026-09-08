@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ANDROID_BUILD_TIMEOUT_MS = 12 * 60_000;
 export const MINIMUM_BUILD_START_BYTES = 8 * 1024 ** 3;
+export const MINIMUM_INCREMENTAL_BUILD_START_BYTES = 4 * 1024 ** 3;
 export const MINIMUM_BUILD_RESERVE_BYTES = 2 * 1024 ** 3;
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,13 +43,19 @@ function availableRepositoryDiskBytes() {
   return Number(stats.bavail) * Number(stats.bsize);
 }
 
-export function assertBuildCanStart(availableBytes) {
-  if (!Number.isFinite(availableBytes) || availableBytes < MINIMUM_BUILD_START_BYTES) {
+export function assertBuildCanStart(availableBytes, requiredBytes = MINIMUM_BUILD_START_BYTES) {
+  if (!Number.isFinite(availableBytes) || availableBytes < requiredBytes) {
     throw new Error(
       `Android 빌드를 시작할 디스크 공간이 부족합니다: ${gibibytes(availableBytes)} 사용 가능, `
-      + `${gibibytes(MINIMUM_BUILD_START_BYTES)} 이상 필요. 빌드를 시작하지 않았습니다.`,
+      + `${gibibytes(requiredBytes)} 이상 필요. 빌드를 시작하지 않았습니다.`,
     );
   }
+}
+
+export function minimumBuildStartBytes({ hasNativeProject, previousFingerprint, fingerprint, forceClean }) {
+  return hasNativeProject && !forceClean && previousFingerprint === fingerprint
+    ? MINIMUM_INCREMENTAL_BUILD_START_BYTES
+    : MINIMUM_BUILD_START_BYTES;
 }
 
 export function buildAbortReason({ elapsedMs, availableBytes }) {
@@ -247,7 +254,14 @@ async function runAndroidBuild(args = process.argv.slice(2)) {
   const { requestedMode, forceClean, noInstall } = parseArguments(args);
   const startedAt = Date.now();
   const deadline = startedAt + ANDROID_BUILD_TIMEOUT_MS;
-  assertBuildCanStart(availableRepositoryDiskBytes());
+  const initialFingerprint = currentNativeFingerprint();
+  const initialState = readJson(BUILD_STATE_FILE);
+  assertBuildCanStart(availableRepositoryDiskBytes(), minimumBuildStartBytes({
+    hasNativeProject: existsSync(ANDROID_GRADLEW),
+    previousFingerprint: initialState.nativeFingerprint,
+    fingerprint: initialFingerprint,
+    forceClean,
+  }));
   acquireBuildLock();
 
   try {
@@ -268,6 +282,7 @@ async function runAndroidBuild(args = process.argv.slice(2)) {
 
     if (skipClean) console.log('✓ 네이티브 설정이 이전 성공 빌드와 같아 clean rebuild를 생략합니다.');
     if (!hasNativeProject || (requestedMode === 'rebuild' && !skipClean) || nativeInputsChanged) {
+      assertBuildCanStart(availableRepositoryDiskBytes());
       const prebuildArgs = ['--filter', '@veloway/mobile', 'exec', 'expo', 'prebuild', '--platform', 'android'];
       if (requestedMode === 'rebuild' && !skipClean) prebuildArgs.push('--clean');
       prebuildArgs.push('--no-install');

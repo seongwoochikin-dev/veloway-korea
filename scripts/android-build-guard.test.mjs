@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ANDROID_BUILD_TIMEOUT_MS,
+  MINIMUM_INCREMENTAL_BUILD_START_BYTES,
   MINIMUM_BUILD_RESERVE_BYTES,
   MINIMUM_BUILD_START_BYTES,
   assertBuildCanStart,
   buildAbortReason,
   fingerprintNativeInputs,
+  minimumBuildStartBytes,
   selectAndroidArchitecture,
   shouldSkipCleanRebuild,
 } from './android-build-guard.mjs';
@@ -23,6 +25,18 @@ describe('Android build guard', () => {
   it('fails before building when less than 8 GiB is available', () => {
     expect(() => assertBuildCanStart(MINIMUM_BUILD_START_BYTES - 1)).toThrow(/시작하지 않았습니다/);
     expect(() => assertBuildCanStart(MINIMUM_BUILD_START_BYTES)).not.toThrow();
+  });
+
+  it('allows a cached incremental build with 4 GiB while keeping clean builds at 8 GiB', () => {
+    const cached = {
+      hasNativeProject: true,
+      previousFingerprint: 'same',
+      fingerprint: 'same',
+      forceClean: false,
+    };
+    expect(minimumBuildStartBytes(cached)).toBe(MINIMUM_INCREMENTAL_BUILD_START_BYTES);
+    expect(minimumBuildStartBytes({ ...cached, forceClean: true })).toBe(MINIMUM_BUILD_START_BYTES);
+    expect(minimumBuildStartBytes({ ...cached, fingerprint: 'changed' })).toBe(MINIMUM_BUILD_START_BYTES);
   });
 
   it('stops at the total time limit or disk reserve', () => {

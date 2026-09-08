@@ -80,7 +80,9 @@ function mobileEnvValueNeedsConfiguration(key, value) {
     'publishable_key',
     '네이버_클라이언트_id',
   ]);
-  if (placeholders.has(trimmed.toLowerCase())) return true;
+  const containsPlaceholderToken = /(?:^|[/:._-])(?:REPLACE_ME|YOUR_PROJECT|PLACEHOLDER|CHANGE_ME)(?=$|[/:._-])/i
+    .test(trimmed);
+  if (placeholders.has(trimmed.toLowerCase()) || containsPlaceholderToken) return true;
   if (key === 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY') {
     return !/^sb_publishable_[A-Za-z0-9_-]+$/.test(trimmed);
   }
@@ -526,6 +528,8 @@ export function ensureMobileEnvironment(options = {}) {
   }
   if (existsSync(mobileEnvFile)) chmodSync(mobileEnvFile, 0o600);
 
+  // Every accepted shell-derived value is included in `updates`, so the file
+  // must independently pass validation after the atomic resolution step.
   const finalValues = existsSync(mobileEnvFile) ? parseEnvText(readFileSync(mobileEnvFile, 'utf8')) : {};
   result = validateMobileEnvironment(finalValues);
   if (!result.ok) {

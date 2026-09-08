@@ -64,6 +64,8 @@ EXPO_PUBLIC_ROUTING_API_URL=http://localhost:4100
 EXPO_PUBLIC_NAVER_MAP_CLIENT_ID=네이버_클라이언트_ID
 ```
 
+Supabase 모바일 키는 현재 형식인 `sb_publishable_...`만 사용합니다. 기존 `anon` JWT나 `sb_secret_...`/service-role 키를 이 변수에 넣으면 안전 검사에서 거부합니다.
+
 `pnpm app:dev`와 `pnpm app:env`는 자리표시자나 누락 값을 발견하면 셸의 유효한 `EXPO_PUBLIC_*` 값, 기존 Android 개발 빌드의 공개 Naver Client ID, 로컬 `supabase status -o env`의 URL과 publishable key 순서로 복구합니다. 유효한 기존 값은 덮어쓰지 않으며 secret/service-role 키는 읽거나 복사하지 않습니다. `app:dev`는 로컬 Supabase 설정이 아직 생성되지 않았다면 개발 스택을 시작할 수 있지만, 환경만 검사하는 `app:env`는 서비스를 시작하지 않습니다.
 
 환경만 미리 복구하고 검사할 수 있습니다.
@@ -200,7 +202,7 @@ pnpm test:e2e:android
 `app:android:build`와 `app:android:rebuild`는 모든 로컬 세션에서 같은 빌드 가드를 사용합니다. 가드는 다음 조건을 강제합니다.
 
 - 전체 실행 시간이 12분을 넘으면 빌드 프로세스 그룹을 종료합니다.
-- 시작 전 여유 공간이 8 GiB 미만이면 즉시 실패하고, 실행 중 2 GiB 미만으로 줄어도 중단합니다.
+- 새/clean 빌드는 시작 전 여유 공간이 8 GiB 미만이면 즉시 실패합니다. 같은 네이티브 설정의 캐시된 증분 빌드는 4 GiB부터 허용하고, 실행 중 2 GiB 미만으로 줄면 모두 중단합니다.
 - 연결된 Android 기기에 필요한 ABI 하나만 빌드합니다. 연결 기기가 없으면 `x86_64` 에뮬레이터용으로 제한합니다.
 - 동시에 두 Android 빌드를 실행하지 않습니다.
 - 성공한 네이티브 설정의 지문을 `.git`에 보관합니다. 다른 대화 세션이 같은 설정으로 `rebuild`를 다시 요청해도 clean 단계를 생략합니다.
