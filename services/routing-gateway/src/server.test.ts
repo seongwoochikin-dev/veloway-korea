@@ -130,3 +130,20 @@ describe('routing gateway', () => {
     await app.close();
   });
 });
+
+it('validates road preferences and isolates their cache entries', async () => {
+  const route = vi.fn().mockResolvedValue([result]);
+  const app = buildServer(config, { route });
+  const payload = { waypoints: [{ latitude: 37.5, longitude: 127 }, { latitude: 37.51, longitude: 127.01 }], preset: 'balanced', alternatives: 3 };
+  for (const roadPreference of ['cycleway', 'road', 'walk']) {
+    expect((await app.inject({ method: 'POST', url: '/v1/routes', payload: { ...payload, roadPreference } })).statusCode).toBe(200);
+  }
+  expect(route).toHaveBeenCalledTimes(3);
+  expect(route.mock.calls[2]?.[0].roadPreference).toBe('walk');
+  const cached = await app.inject({ method: 'POST', url: '/v1/routes', payload: { ...payload, roadPreference: 'walk' } });
+  expect(cached.json().cached).toBe(true);
+  const invalid = await app.inject({ method: 'POST', url: '/v1/routes', payload: { ...payload, roadPreference: 'motorway' } });
+  expect(invalid.statusCode).toBe(400);
+  expect(route).toHaveBeenCalledTimes(3);
+  await app.close();
+});

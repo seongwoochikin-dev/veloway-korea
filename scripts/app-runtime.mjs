@@ -677,7 +677,6 @@ async function ensureMetro() {
 
 export async function runAppDev() {
   const serial = await runAppCheck({ startLocalSupabase: true });
-  command('pnpm', ['review:claude:changed'], { stdio: 'inherit', timeout: 15 * 60_000 });
   await ensureMetro();
   configureAdbReverse(serial, await portIsOpen(54321));
   const installed = command('adb', ['-s', serial, 'shell', 'pm', 'path', MOBILE_PACKAGE_ID]).trim();

@@ -1,0 +1,62 @@
+# Isolated E2E flow: clears app state, creates its own waypoints, and never saves/shares.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: route-designer-screen
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 15000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,30%
+- tapOn:
+    point: 65%,37%
+- extendedWaitUntil:
+    visible:
+      id: route-calculate
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: route-safety-details
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: route-safety-details
+- assertVisible: .*판단 근거.*
+- scrollUntilVisible:
+    element:
+      text: .*경로의 차량 통행량과 실제 차량 주행속도는 미확인.*
+    direction: DOWN
+- tapOn:
+    id: detail-sheet-close
+- assertVisible:
+    id: route-calculate
+- tapOn:
+    id: tab-saved
+- assertVisible:
+    id: saved-routes-screen
+- tapOn:
+    id: tab-profile
+- assertVisible:
+    id: profile-screen
+- tapOn:
+    id: tab-community
+- assertVisible:
+    id: community-screen
+- tapOn:
+    id: tab-design
+- assertVisible:
+    id: route-designer-screen

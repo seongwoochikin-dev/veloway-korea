@@ -12,10 +12,26 @@
     {
       "id": "route-design",
       "title": "경유점 편집, 프리셋, 경로 후보 계산",
-      "automated": ["apps/mobile/src/routing/GatewayRoutingProvider.test.ts", "scripts/e2e-routing-fixture.test.mjs", ".maestro/route-design.yml", ".maestro/route-no-result.yml", ".maestro/route-timeout.yml", ".maestro/gateway-unavailable.yml", ".maestro/gateway-recovery.yml"],
+      "automated": ["apps/mobile/src/routing/GatewayRoutingProvider.test.ts", "scripts/e2e-routing-fixture.test.mjs", ".maestro/route-design.yml", ".maestro/route-no-result.yml", ".maestro/route-timeout.yml", ".maestro/gateway-unavailable.yml", ".maestro/gateway-recovery.yml", ".maestro/course-editor.yml", "apps/mobile/src/features/designer/courseEditor.test.ts", "services/routing-gateway/src/roadSafety.test.ts", "services/routing-gateway/src/valhalla.test.ts"],
       "live": ["scripts/valhalla-smoke.mjs"],
       "manual": ["네이버 지도에서 마커와 폴리라인 시각 확인"],
-      "failureCases": ["게이트웨이 중단과 복구", "Valhalla 타임아웃", "경로 없음", "잘못된 JSON 응답"]
+      "failureCases": ["게이트웨이 중단과 복구", "Valhalla 타임아웃", "경로 없음", "잘못된 JSON 응답", "연결점 불일치", "구간 재계산 실패와 부분 결과 보존", "도로 유형 캐시 분리", "고속 공도 보행 경고 유지"]
+    },
+    {
+      "id": "tms-traffic-context",
+      "title": "TMS 과거 교통량 변환과 인근 조사 지점 표시",
+      "automated": ["scripts/tms_import_test.py", "services/routing-gateway/src/tms.test.ts", "services/routing-gateway/src/valhalla.test.ts"],
+      "live": [],
+      "manual": ["코스 구간의 TMS 기준연도·AADT·거리와 동일 도로 미검증 안내 확인"],
+      "failureCases": ["자료 미연결", "인근 지점 없음", "빈 교통량과 실제 0 구분", "좌표 순서 오류", "중복 지점번호", "잘못된 파일의 서버 시작 실패", "평행도로를 경로 실측값으로 사용하지 않음"]
+    },
+    {
+      "id": "visual-ui",
+      "title": "아이콘 중심 화면과 안전 근거 상세 보기",
+      "automated": ["apps/mobile/src/features/designer/safetyPresentation.test.ts", "apps/mobile/src/features/designer/courseEditor.test.ts", ".maestro/visual-ui.yml"],
+      "live": [],
+      "manual": ["지도 비중과 짧은 버튼 문구 확인", "위험·자료 부족·하차 배지 확인", "기본 화면과 상세 창의 정보 구분", "큰 글꼴 및 스크린리더 버튼 이름 확인"],
+      "failureCases": ["미확인 비율을 0으로 표시하지 않음", "하차 경로의 위험 등급 유지", "상세 창 닫기와 Android 뒤로 가기", "긴 경고로 하단 버튼이 가려지지 않음"]
     },
     {
       "id": "place-search-location",

@@ -11,6 +11,7 @@ import {
   parseLinuxProcessStartTime,
   parseNativeNaverClientId,
   resolveMobileEnvironment,
+  runAppDev,
   shouldTryAndroidBuildCleanup,
   updateEnvText,
   validateGatewayCanary,
@@ -19,6 +20,11 @@ import {
 } from './app-runtime.mjs';
 
 describe('RideKorea app runtime checks', () => {
+  it('keeps app startup and package commands independent from external AI review', () => {
+    const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts;
+    expect(runAppDev.toString()).not.toMatch(/claude|review:/i);
+    expect(JSON.stringify(scripts)).not.toMatch(/claude|test:review-routing/i);
+  });
   it('parses env files without exposing comments or quotes', () => {
     expect(parseEnvText("# comment\nA=one\nB='two'\nC=\"three\"\n")).toEqual({ A: 'one', B: 'two', C: 'three' });
   });

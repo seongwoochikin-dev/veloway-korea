@@ -28,7 +28,6 @@ adb version
 emulator -version
 docker --version
 docker compose version
-claude --version
 ```
 
 기준은 Node.js 22 이상, pnpm 11, Java 17 이상입니다. `command not found`가 나오면 해당 도구를 설치한 뒤 새 터미널을 엽니다. 프로젝트 의존성은 다음처럼 설치합니다.
@@ -139,7 +138,7 @@ pnpm app:dev
 ✓ RideKorea 실행 완료
 ```
 
-Claude는 diff가 변경된 경우에만 실행됩니다. 같은 diff는 캐시를 사용합니다. Claude 토큰이나 로그인이 만료되면 앱 개발은 계속할 수 있지만 `review_pending`으로 남아 병합 전 재검토가 필요합니다.
+개발 실행은 타입 검사, 테스트, 로컬 서비스와 실제 경로 확인을 거쳐 Metro와 앱을 시작합니다.
 
 ### 2. 상태만 확인
 
@@ -193,7 +192,7 @@ pnpm test:e2e:android
 | 라우팅 게이트웨이 코드 | `pnpm app:stop` 후 `pnpm app:dev` |
 | DB migration·RLS·RPC | `pnpm supabase:reset`, `pnpm supabase:test`, `pnpm supabase:advisors` |
 | OSM PBF·Valhalla 설정 | 그래프 재생성 후 `pnpm valhalla:smoke` |
-| PR 제출 전 전체 검증 | `pnpm verify:full`, `pnpm review:claude:required` |
+| PR 제출 전 전체 검증 | `pnpm verify:full` |
 
 `pnpm verify:full`은 로컬 Supabase DB를 초기화합니다. 보존할 로컬 데이터가 없는 테스트 환경에서만 실행합니다.
 
@@ -360,7 +359,7 @@ df -h .
 - Supabase callback URL과 Google OAuth redirect URI가 일치하는지 확인합니다.
 - 앱 scheme이 `veloway`인지 확인합니다.
 - Google 테스트 사용자에 현재 계정이 포함됐는지 확인합니다.
-- 오류 화면이나 URL에 포함된 code/token을 로그 또는 리뷰 프롬프트에 복사하지 않습니다.
+- 오류 화면이나 URL에 포함된 code/token을 로그 또는 공유 메시지에 복사하지 않습니다.
 
 ### Supabase 세션 또는 RLS 오류
 

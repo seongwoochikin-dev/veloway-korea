@@ -77,6 +77,21 @@ describe('GatewayRoutingProvider health', () => {
     await rejection;
   });
 
+  it('forwards road preference and links caller cancellation to the HTTP request', async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn((_input: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      expect(JSON.parse(String(init?.body)).roadPreference).toBe('walk');
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const promise = new GatewayRoutingProvider('http://gateway.test').route({ ...request, roadPreference: 'walk' }, controller.signal);
+    const rejection = expect(promise).rejects.toThrow(/취소/);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    controller.abort();
+    await rejection;
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
   it('distinguishes no-route and malformed provider responses', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [] }), { status: 200 }))

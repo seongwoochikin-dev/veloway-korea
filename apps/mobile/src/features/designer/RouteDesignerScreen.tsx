@@ -1,4 +1,4 @@
-import type { Coordinate, MapMarker, MapPolyline, PlaceSearchResult, RouteCandidate, RoutePreset } from '@veloway/domain';
+import type { Coordinate, MapMarker, MapPolyline, PlaceSearchResult, RoadPreference, RoutePreset } from '@veloway/domain';
 import { lineStringToCoordinates, serializeGpx } from '@veloway/domain';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -27,6 +27,8 @@ import { searchPlaces } from '@/maps/placeSearch';
 import { GatewayRoutingProvider } from '@/routing/GatewayRoutingProvider';
 import { GatewayHealthMonitor, type GatewayState } from '@/routing/GatewayHealthMonitor';
 import { colors } from '@/theme';
+import { Icon, type IconName } from '@/ui/Icon';
+import { RouteSafetySummary, SafetyBadge, SAFETY_LABELS } from './RouteSafetySummary';
 import {
   buildSaveRoutePayload,
   createGpxCacheFilename,
@@ -37,12 +39,20 @@ import {
   type RouteVisibility,
 } from './routeSave';
 import { canPersistCandidate } from './routeSafety';
+import { calculateSegments, courseActionState, courseRiskSummary, editWaypoint, recalculateSegment, type CourseSegment } from './courseEditor';
 
-const PRESETS: Array<{ value: RoutePreset; label: string }> = [
-  { value: 'balanced', label: '균형' },
-  { value: 'safer', label: '안전' },
-  { value: 'low_climb', label: '업힐 회피' },
-  { value: 'paved', label: '포장 우선' },
+const PRESETS: Array<{ value: RoutePreset; label: string; icon: IconName }> = [
+  { value: 'balanced', label: '균형', icon: 'compass' },
+  { value: 'safer', label: '안전', icon: 'shield' },
+  { value: 'low_climb', label: '완만하게', icon: 'mountain' },
+  { value: 'paved', label: '포장길', icon: 'road' },
+];
+
+const ROAD_PREFERENCES: Array<{ value: RoadPreference; label: string; icon: IconName }> = [
+  { value: 'recommended', label: '추천', icon: 'compass' },
+  { value: 'cycleway', label: '자전거길', icon: 'bike' },
+  { value: 'road', label: '공도', icon: 'road' },
+  { value: 'walk', label: '끌바', icon: 'walk' },
 ];
 
 const DIFFICULTIES: Array<{ value: RouteDifficulty; label: string }> = [
@@ -72,11 +82,15 @@ export function RouteDesignerScreen() {
   const [polylines, setPolylines] = useState<MapPolyline[]>([]);
   const [waypoints, setWaypoints] = useState<Coordinate[]>([]);
   const [preset, setPreset] = useState<RoutePreset>('balanced');
-  const [candidates, setCandidates] = useState<RouteCandidate[]>([]);
-  const [selected, setSelected] = useState(0);
+  const [segments, setSegments] = useState<CourseSegment[]>([]);
+  const [activeSegment, setActiveSegment] = useState(0);
+  const routeRequest = useRef<AbortController | null>(null);
+  const candidates = segments[activeSegment]?.candidates ?? [];
+  const selected = segments[activeSegment]?.selected ?? 0;
   const [loading, setLoading] = useState(false);
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [selectedWaypoint, setSelectedWaypoint] = useState<number | null>(null);
+  const [insertAfterWaypoint, setInsertAfterWaypoint] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
   const [saveForm, setSaveForm] = useState<RouteSaveForm | null>(null);
@@ -93,10 +107,12 @@ export function RouteDesignerScreen() {
       }),
     [],
   );
-  const selectedCandidate = candidates[selected];
-  const selectedMockIsBlocked = selectedCandidate
-    ? !canPersistCandidate(selectedCandidate, isE2ERouteFixtureEnabled)
-    : false;
+  const { candidate: selectedCandidate, connectionError, repairWaypoint, courseUnavailable, selectedMockIsBlocked } = useMemo(
+    () => courseActionState(segments, loading, isE2ERouteFixtureEnabled), [segments, loading],
+  );
+  const activeCandidate = candidates[selected];
+  const pendingSegment = segments.findIndex((segment) => segment.error);
+  const overallRisk = useMemo(() => courseRiskSummary(segments), [segments]);
 
   const checkGateway = useCallback(async () => {
     await gatewayHealthMonitor.check(provider, setGatewayState);
@@ -133,16 +149,11 @@ export function RouteDesignerScreen() {
   useEffect(
     () =>
       adapter.subscribeToMapPress((coordinate) => {
-        setWaypoints((current) => {
-          if (selectedWaypoint !== null && current[selectedWaypoint]) {
-            return current.map((item, index) => (index === selectedWaypoint ? coordinate : item));
-          }
-          return current.length >= 12 ? current : [...current, coordinate];
-        });
+        setWaypoints((current) => editWaypoint(current, coordinate, selectedWaypoint, insertAfterWaypoint));
         setSelectedWaypoint(null);
-        setCandidates([]);
+        setInsertAfterWaypoint(null);
       }),
-    [adapter, selectedWaypoint],
+    [adapter, selectedWaypoint, insertAfterWaypoint],
   );
 
   useEffect(() => {
@@ -156,31 +167,67 @@ export function RouteDesignerScreen() {
   }, [adapter, waypoints]);
 
   useEffect(() => {
-    adapter.setPolylines(
-      candidates.map((candidate, index) => ({
-        id: candidate.id,
-        coordinates: lineStringToCoordinates(candidate),
-        color: index === selected ? colors.primary : '#8AA99A',
-        width: index === selected ? 8 : 5,
-      })),
-    );
-  }, [adapter, candidates, selected]);
+    routeRequest.current?.abort();
+    setSegments([]);
+    setActiveSegment(0);
+    setLoading(false);
+    setSaveForm(null);
+    return () => routeRequest.current?.abort();
+  }, [waypoints, preset]);
+
+  useEffect(() => {
+    const fixed = segments.flatMap((segment, index) => {
+      const candidate = segment.candidates[segment.selected];
+      return index === activeSegment || !candidate ? [] : [{
+        id: `fixed-${index}-${candidate.id}`, coordinates: lineStringToCoordinates(candidate), color: colors.primary, width: 6,
+      }];
+    });
+    const alternatives = candidates.map((candidate, index) => ({
+      id: `active-${activeSegment}-${index}-${candidate.id}`, coordinates: lineStringToCoordinates(candidate),
+      color: index === selected ? '#E78A24' : '#8AA99A', width: index === selected ? 8 : 4,
+    })).sort((a, b) => a.width - b.width);
+    adapter.setPolylines([...fixed, ...alternatives]);
+  }, [adapter, segments, activeSegment]);
 
   const calculateRoute = useCallback(async () => {
-    if (gatewayState !== 'ready') return Alert.alert('라우팅 서버 연결 필요', '서버 상태를 확인하고 다시 시도해 주세요.');
+    if (gatewayState !== 'ready') return Alert.alert('길찾기 연결 끊김', '연결 상태를 확인하고 다시 시도해 주세요.');
     if (waypoints.length < 2) return Alert.alert('경유점 필요', '지도에서 출발점과 도착점을 찍어 주세요.');
+    routeRequest.current?.abort();
+    const controller = new AbortController();
+    routeRequest.current = controller;
     setLoading(true);
     try {
-      const next = await provider.route({ waypoints, preset, alternatives: 3 });
-      setCandidates(next);
-      setSelected(0);
+      const next = await calculateSegments(provider, waypoints, preset, controller.signal);
+      if (controller.signal.aborted) return;
+      setSegments(next);
+      const failedIndex = next.findIndex((segment) => segment.error);
+      setActiveSegment(failedIndex >= 0 ? failedIndex : 0);
     } catch (error) {
+      if (controller.signal.aborted) return;
       void checkGateway();
       Alert.alert('경로 계산 실패', error instanceof Error ? error.message : '다시 시도해 주세요.');
     } finally {
-      setLoading(false);
+      if (routeRequest.current === controller) setLoading(false);
     }
   }, [checkGateway, gatewayState, preset, provider, waypoints]);
+
+  const changeRoadPreference = async (preference: RoadPreference) => {
+    if (loading || !segments[activeSegment]) return;
+    routeRequest.current?.abort();
+    const controller = new AbortController();
+    routeRequest.current = controller;
+    const index = activeSegment;
+    setLoading(true);
+    try {
+      const next = await recalculateSegment(provider, waypoints, preset, index, preference, controller.signal);
+      if (controller.signal.aborted) return;
+      setSegments((current) => current.map((segment, segmentIndex) => segmentIndex === index ? next : segment));
+    } catch (error) {
+      if (!controller.signal.aborted) Alert.alert('구간 계산 실패', error instanceof Error ? error.message : '다시 시도해 주세요.');
+    } finally {
+      if (routeRequest.current === controller) setLoading(false);
+    }
+  };
 
   const locateMe = useCallback(async () => {
     try {
@@ -207,8 +254,8 @@ export function RouteDesignerScreen() {
   }, [adapter]);
 
   const exportGpx = useCallback(async () => {
-    const candidate = candidates[selected];
-    if (!candidate) return;
+    const candidate = selectedCandidate;
+    if (!candidate || loading) return;
     if (!canPersistCandidate(candidate, isE2ERouteFixtureEnabled)) {
       return Alert.alert('개발용 경로', '모의 경로는 GPX로 공유할 수 없습니다.');
     }
@@ -216,21 +263,21 @@ export function RouteDesignerScreen() {
     const uri = `${FileSystem.cacheDirectory}${createGpxCacheFilename(candidate.id)}`;
     await FileSystem.writeAsStringAsync(uri, serializeGpx('RideKorea 코스', candidate));
     await Sharing.shareAsync(uri, { mimeType: 'application/gpx+xml', UTI: 'com.topografix.gpx' });
-  }, [candidates, selected]);
+  }, [selectedCandidate, loading]);
 
   const openSaveRoute = useCallback(() => {
-    const candidate = candidates[selected];
-    if (!candidate) return;
+    const candidate = selectedCandidate;
+    if (!candidate || loading) return;
     if (!canPersistCandidate(candidate, isE2ERouteFixtureEnabled)) {
       return Alert.alert('개발용 경로', '모의 경로는 내 코스로 저장할 수 없습니다.');
     }
     const presetLabel = PRESETS.find((item) => item.value === preset)?.label ?? '자전거';
     setSaveForm(createDefaultRouteSaveForm(presetLabel, candidate));
-  }, [candidates, preset, selected]);
+  }, [selectedCandidate, preset, loading]);
 
   const saveRoute = useCallback(async () => {
-    const candidate = candidates[selected];
-    if (!candidate || !saveForm || saving) return;
+    const candidate = selectedCandidate;
+    if (!candidate || !saveForm || saving || loading) return;
 
     const validation = validateRouteSaveForm(saveForm);
     if (!validation.ok) return Alert.alert('입력 확인', validation.message);
@@ -259,135 +306,95 @@ export function RouteDesignerScreen() {
     } finally {
       setSaving(false);
     }
-  }, [candidates, preset, saveForm, saving, selected, session, waypoints]);
+  }, [selectedCandidate, preset, saveForm, saving, loading, session, waypoints]);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']} testID="route-designer-screen">
       <View style={styles.header}>
-        <View>
-          <Text style={styles.eyebrow}>수도권 자전거 코스</Text>
-          <Text style={styles.title}>어디로 달려볼까요?</Text>
-        </View>
-        <Pressable accessibilityRole="button" onPress={locateMe} style={styles.roundButton} testID="route-locate">
-          <Text style={styles.roundButtonText}>현위치</Text>
-        </Pressable>
+        <View style={styles.inline}><Icon name="bike" size={28} color={colors.primary} /><Text style={styles.title}>코스 만들기</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="현재 위치로 이동" onPress={locateMe} style={styles.iconButton} testID="route-locate"><Icon name="target" color={colors.primary} /></Pressable>
       </View>
-
       <View style={styles.searchArea}>
         <View style={styles.searchRow}>
-          <TextInput
-            accessibilityLabel="장소 검색"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onSubmitEditing={() => void submitSearch()}
-            placeholder="주소 또는 장소 검색"
-            returnKeyType="search"
-            style={styles.searchInput}
-            testID="route-search-input"
-          />
-          <Pressable onPress={() => void submitSearch()} style={styles.searchButton} testID="route-search-submit"><Text style={styles.searchButtonText}>검색</Text></Pressable>
+          <TextInput accessibilityLabel="장소 검색" value={searchQuery} onChangeText={setSearchQuery} onSubmitEditing={() => void submitSearch()} placeholder="어디로 갈까요?" returnKeyType="search" style={styles.searchInput} testID="route-search-input" />
+          <Pressable accessibilityRole="button" accessibilityLabel="검색" onPress={() => void submitSearch()} style={styles.searchButton} testID="route-search-submit"><Icon name="search" color="white" /></Pressable>
         </View>
-        {searchResults.length > 0 && (
-          <View style={styles.searchResults}>
-            {searchResults.slice(0, 4).map((result) => (
-              <Pressable key={result.id} onPress={() => chooseSearchResult(result)} style={styles.searchResult} testID={`route-search-result-${result.id}`}>
-                <Text numberOfLines={1} style={styles.searchResultTitle}>{result.title}</Text>
-                {!!result.subtitle && <Text numberOfLines={1} style={styles.searchResultSubtitle}>{result.subtitle}</Text>}
-              </Pressable>
-            ))}
-          </View>
-        )}
+        {searchResults.length > 0 && <View style={styles.searchResults}>
+          {searchResults.slice(0, 4).map((result) => <Pressable accessibilityRole="button" key={result.id} onPress={() => chooseSearchResult(result)} style={styles.searchResult} testID={`route-search-result-${result.id}`}>
+            <Text numberOfLines={1} style={styles.searchResultTitle}>{result.title}</Text>
+            {!!result.subtitle && <Text numberOfLines={1} style={styles.searchResultSubtitle}>{result.subtitle}</Text>}
+          </Pressable>)}
+        </View>}
       </View>
 
       <View style={styles.map}>
-        <NaverMapSurface
-          ref={mapRef}
-          markers={markers}
-          polylines={polylines}
-          onMapPress={(coordinate) => listeners.current.forEach((listener) => listener(coordinate))}
-          testID="route-map"
-        />
-        <View style={styles.hint}><Text style={styles.hintText}>지도를 눌러 출발·경유·도착점을 추가하세요</Text></View>
+        <NaverMapSurface ref={mapRef} markers={markers} polylines={polylines} onMapPress={(coordinate) => listeners.current.forEach((listener) => listener(coordinate))} testID="route-map" />
+        {(segments.length === 0 || selectedWaypoint !== null || insertAfterWaypoint !== null) && <View pointerEvents="none" style={styles.hint}>
+          <Icon name="plus" size={16} color="white" /><Text style={styles.hintText}>{insertAfterWaypoint !== null ? '경유점 찍기' : selectedWaypoint !== null ? '옮길 곳 찍기' : waypoints.length === 0 ? '출발점 찍기' : waypoints.length === 1 ? '도착점 찍기' : '경유점 추가 가능'}</Text>
+        </View>}
         <View style={styles.mapActions}>
-          <Pressable onPress={() => { setWaypoints((current) => current.slice(0, -1)); setCandidates([]); }} style={styles.mapAction} testID="route-undo">
-            <Text>실행 취소</Text>
-          </Pressable>
-          <Pressable onPress={() => { setWaypoints([]); setCandidates([]); void secureStoreAdapter.removeItem(DRAFT_KEY); }} style={styles.mapAction} testID="route-reset">
-            <Text>초기화</Text>
-          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="마지막 지점 실행 취소" onPress={() => { setWaypoints((current) => current.slice(0, -1)); setInsertAfterWaypoint(null); setSelectedWaypoint(null); }} style={styles.iconButton} testID="route-undo"><Icon name="undo" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="코스 초기화" onPress={() => { setInsertAfterWaypoint(null); setSelectedWaypoint(null); setWaypoints([]); void secureStoreAdapter.removeItem(DRAFT_KEY); }} style={styles.iconButton} testID="route-reset"><Icon name="trash" color={colors.muted} /></Pressable>
         </View>
       </View>
 
-      <View style={styles.panel}>
-        {waypoints.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.waypoints}>
-            {waypoints.map((_waypoint, index) => (
-              <Pressable key={index} onPress={() => setSelectedWaypoint(index)} style={[styles.waypoint, selectedWaypoint === index && styles.waypointActive]} testID={`route-waypoint-${index}`}>
-                <Text style={selectedWaypoint === index ? styles.waypointTextActive : styles.waypointText}>{index === 0 ? '출발' : index === waypoints.length - 1 ? '도착' : `경유 ${index}`}</Text>
-              </Pressable>
-            ))}
-            {selectedWaypoint !== null && (
-              <Pressable onPress={() => { setWaypoints((current) => current.filter((_item, index) => index !== selectedWaypoint)); setSelectedWaypoint(null); setCandidates([]); }} style={styles.deleteWaypoint} testID="route-waypoint-delete">
-                <Text style={{ color: colors.danger }}>선택 삭제</Text>
-              </Pressable>
-            )}
-          </ScrollView>
-        )}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presets}>
-          {PRESETS.map((item) => (
-            <Pressable
-              key={item.value}
-              onPress={() => setPreset(item.value)}
-              style={[styles.chip, preset === item.value && styles.chipActive]}
-              testID={`route-preset-${item.value}`}
-            >
-              <Text style={[styles.chipText, preset === item.value && styles.chipTextActive]}>{item.label}</Text>
+      <ScrollView style={styles.panel} contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled" testID="route-controls-panel">
+        {waypoints.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.waypoints}>
+          {waypoints.map((_waypoint, index) => <View key={index} style={styles.inline}>
+            {index > 0 && <View style={styles.connector} />}
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedWaypoint === index }} accessibilityLabel={index === 0 ? '출발점 이동' : index === waypoints.length - 1 ? '도착점 이동' : `경유 ${index} 이동`} onPress={() => { setInsertAfterWaypoint(null); setSelectedWaypoint(index); }} style={[styles.waypoint, selectedWaypoint === index && styles.waypointActive]} testID={`route-waypoint-${index}`}>
+              <View style={[styles.pointDot, index === waypoints.length - 1 && { backgroundColor: '#E78A24' }]}><Text style={styles.pointNumber}>{index + 1}</Text></View>
+              <Text style={styles.waypointText}>{index === 0 ? '출발' : index === waypoints.length - 1 ? '도착' : '경유'}</Text>
             </Pressable>
-          ))}
+          </View>)}
+          {selectedWaypoint !== null && <Pressable accessibilityRole="button" accessibilityLabel="선택한 지점 삭제" onPress={() => { setWaypoints((current) => current.filter((_item, index) => index !== selectedWaypoint)); setSelectedWaypoint(null); setInsertAfterWaypoint(null); }} style={styles.iconButton} testID="route-waypoint-delete"><Icon name="trash" color={colors.danger} /></Pressable>}
+        </ScrollView>}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presets}>
+          {PRESETS.map((item) => <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: preset === item.value }} onPress={() => setPreset(item.value)} style={[styles.chip, preset === item.value && styles.chipActive]} testID={`route-preset-${item.value}`}>
+            <Icon name={item.icon} size={17} color={preset === item.value ? 'white' : colors.muted} /><Text style={[styles.chipText, preset === item.value && styles.chipTextActive]}>{item.label}</Text>
+          </Pressable>)}
         </ScrollView>
-        {gatewayState !== 'ready' && (
-          <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.gatewayBanner} testID="route-gateway-status">
-            <View style={styles.gatewayTextArea}>
-              <Text style={styles.gatewayTitle}>{gatewayState === 'checking' ? '라우팅 서버 확인 중' : '라우팅 서버 연결 필요'}</Text>
-              <Text style={styles.gatewayMessage}>{gatewayState === 'checking' ? '경로 계산 기능을 준비하고 있습니다.' : '서버를 실행한 뒤 다시 시도해 주세요.'}</Text>
-            </View>
-            {gatewayState === 'unavailable' && (
-              <Pressable accessibilityRole="button" onPress={() => void checkGateway()} style={styles.gatewayRetry} testID="route-gateway-retry">
-                <Text style={styles.gatewayRetryText}>재시도</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-        {!!selectedCandidate?.warnings.length && (
-          <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.warningBanner}>
-            <Text style={styles.warningBannerText}>{selectedCandidate.warnings.join('\n')}</Text>
-          </View>
-        )}
-        {candidates.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
-            {candidates.map((candidate, index) => (
-              <Pressable key={candidate.id} onPress={() => setSelected(index)} style={[styles.candidate, selected === index && styles.candidateActive]} testID={`route-candidate-${index}`}>
-                <Text style={styles.candidateTitle}>대안 {index + 1}</Text>
-                <Text style={styles.metric}>{formatDistance(candidate.distanceMeters)} · {formatDuration(candidate.durationSeconds)}</Text>
-                <Text style={styles.meta}>상승 {candidate.ascentMeters}m · 안전 {candidate.safetyScore}점</Text>
-                {candidate.dataConfidence === 'low' && (
-                  <Text numberOfLines={2} style={styles.warning}>
-                    {candidate.warnings[0] ?? '데이터 확인 필요'}
-                  </Text>
-                )}
-              </Pressable>
-            ))}
+        {gatewayState !== 'ready' && <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.gatewayBanner} testID="route-gateway-status">
+          {gatewayState === 'checking' ? <ActivityIndicator color={colors.primary} /> : <Icon name="info" color={colors.warning} />}
+          <Text style={[styles.gatewayTitle, { flex: 1 }]}>{gatewayState === 'checking' ? '길찾기 준비 중' : '길찾기 연결 끊김'}</Text>
+          {gatewayState === 'unavailable' && <Pressable accessibilityRole="button" onPress={() => void checkGateway()} style={styles.gatewayRetry} testID="route-gateway-retry"><Text style={styles.gatewayRetryText}>재시도</Text></Pressable>}
+        </View>}
+        {candidates.length > 0 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.candidates}>
+          {candidates.map((candidate, index) => <Pressable key={candidate.id} disabled={loading} accessibilityRole="radio" accessibilityState={{ checked: selected === index, disabled: loading }} accessibilityLabel={`대안 ${index + 1}, ${formatDistance(candidate.distanceMeters)}, ${formatDuration(candidate.durationSeconds)}, ${SAFETY_LABELS[candidate.roadSafety?.level ?? 'unknown']}`} onPress={() => setSegments((current) => current.map((segment, segmentIndex) => segmentIndex === activeSegment ? { ...segment, selected: index } : segment))} style={[styles.candidate, selected === index && styles.candidateActive]} testID={`route-candidate-${index}`}>
+            <View style={styles.candidateHeading}><Icon name={candidate.travelMode === 'walk' ? 'walk' : 'bike'} size={20} color={colors.primary} /><Text style={styles.meta}>{index + 1}</Text>{selected === index && <Icon name="check" size={16} color={colors.primary} />}</View>
+            <Text style={styles.metric}>{formatDistance(candidate.distanceMeters)}</Text>
+            <View style={styles.inline}><Icon name="clock" size={14} color={colors.muted} /><Text style={styles.meta}>{formatDuration(candidate.durationSeconds)}</Text><Icon name="mountain" size={14} color={colors.muted} /><Text style={styles.meta}>{candidate.ascentMeters}m</Text></View>
+            <SafetyBadge candidate={candidate} />
+          </Pressable>)}
+        </ScrollView>}
+        {segments.length > 0 && <View style={styles.editor}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentChips}>
+            {segments.map((segment, index) => <Pressable key={index} accessibilityRole="button" accessibilityLabel={`${index + 1}구간, ${segment.error ? '재계산 필요' : SAFETY_LABELS[segment.candidates[segment.selected]?.roadSafety?.level ?? 'unknown']}`} accessibilityState={{ selected: index === activeSegment, disabled: loading }} disabled={loading} onPress={() => { setInsertAfterWaypoint(null); setActiveSegment(index); }} style={[styles.segmentChip, index === activeSegment && styles.segmentActive]} testID={`route-segment-${index}`}>
+              <Text style={styles.chipText}>{index + 1}</Text><Icon name="chevron" size={13} color={colors.muted} /><Text style={styles.chipText}>{index + 2}</Text>
+              <Icon name={segment.error ? 'warning' : ROAD_PREFERENCES.find((item) => item.value === segment.preference)?.icon ?? 'route'} size={18} color={index === activeSegment ? '#B66A12' : colors.muted} />
+            </Pressable>)}
+            <Pressable accessibilityRole="button" accessibilityLabel="선택 구간에 경유점 추가" accessibilityState={{ disabled: waypoints.length >= 12, selected: insertAfterWaypoint === activeSegment }} disabled={waypoints.length >= 12} onPress={() => { setSelectedWaypoint(null); setInsertAfterWaypoint(insertAfterWaypoint === activeSegment ? null : activeSegment); }} style={[styles.segmentChip, insertAfterWaypoint === activeSegment && styles.segmentActive]} testID="route-insert-waypoint"><Icon name={insertAfterWaypoint === activeSegment ? 'close' : 'plus'} color={colors.primary} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="도로 선택 도움말" style={styles.smallIconButton} onPress={() => Alert.alert('도로 선택', '주황색은 선택 구간, 초록색은 유지되는 코스입니다. 선택한 구간만 다시 계산합니다. 도로 유형은 선호 조건이며 해당 도로만 지나는 것은 아닙니다. 끌바는 전 구간 하차하는 보행 경로로, 인도만으로 연결되지 않을 수 있습니다.')}><Icon name="info" size={18} color={colors.muted} /></Pressable>
           </ScrollView>
-        ) : (
-          <Text style={styles.count}>{waypoints.length}/12 지점 선택됨</Text>
-        )}
-        <View style={styles.bottomActions}>
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedMockIsBlocked ? '개발용 모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked }} disabled={selectedMockIsBlocked} onPress={exportGpx} style={[styles.secondaryButton, selectedMockIsBlocked && styles.disabled]} testID="route-gpx-share"><Text style={styles.secondaryText}>GPX 공유</Text></Pressable>}
-          {candidates.length > 0 && <Pressable accessibilityHint={selectedMockIsBlocked ? '개발용 모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked }} disabled={selectedMockIsBlocked} onPress={openSaveRoute} style={[styles.secondaryButton, selectedMockIsBlocked && styles.disabled]} testID="route-save-open"><Text style={styles.secondaryText}>저장</Text></Pressable>}
-          <Pressable accessibilityState={{ disabled: loading || waypoints.length < 2 || gatewayState !== 'ready' }} disabled={loading || waypoints.length < 2 || gatewayState !== 'ready'} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2 || gatewayState !== 'ready') && styles.disabled]} testID="route-calculate">
-            {loading ? <ActivityIndicator color="white" /> : <Text style={styles.primaryText}>추천 코스 보기</Text>}
-          </Pressable>
-        </View>
+          <View style={styles.roadOptions}>
+            {ROAD_PREFERENCES.map((item) => <Pressable key={item.value} accessibilityRole="radio" accessibilityLabel={item.value === 'walk' ? '끌바, 전 구간 하차·도보' : `${item.label} 선호`} accessibilityState={{ checked: segments[activeSegment]?.preference === item.value, disabled: loading }} disabled={loading} onPress={() => void changeRoadPreference(item.value)} style={[styles.roadOption, segments[activeSegment]?.preference === item.value && styles.roadOptionActive]} testID={`route-road-${item.value}`}>
+              <Icon name={item.icon} size={28} color={segments[activeSegment]?.preference === item.value ? colors.primary : colors.muted} /><Text style={styles.roadLabel}>{item.label}</Text>
+            </Pressable>)}
+          </View>
+          {!!segments[activeSegment]?.error && <Pressable accessibilityRole="button" style={styles.compactAlert} onPress={() => Alert.alert('구간 재계산 필요', segments[activeSegment]?.error)}><Icon name="warning" color={colors.warning} size={18} /><Text style={styles.warningBannerText}>이 구간을 다시 계산해 주세요</Text><Icon name="info" size={16} /></Pressable>}
+        </View>}
+        {!!activeCandidate && <RouteSafetySummary key={activeCandidate.id} candidate={activeCandidate} segmentIndex={activeSegment} />}
+        {selectedCandidate && <View style={styles.courseSummary} testID="route-course-summary"><Icon name="route" size={18} color={colors.primary} /><Text style={styles.candidateTitle}>{formatDistance(selectedCandidate.distanceMeters)}</Text><Icon name="clock" size={16} color={colors.muted} /><Text style={styles.meta}>{formatDuration(selectedCandidate.durationSeconds)}</Text></View>}
+        {pendingSegment >= 0 && <Pressable accessibilityRole="button" onPress={() => setActiveSegment(pendingSegment)} style={styles.compactAlert} testID="route-pending-segments"><Icon name="warning" size={18} color={colors.warning} /><Text style={styles.warningBannerText}>{segments.filter((segment) => segment.error).length}개 구간 재계산</Text><Icon name="chevron" size={16} /></Pressable>}
+        {overallRisk.length > 0 && <View accessibilityLiveRegion="polite" testID="route-course-risk"><Pressable accessibilityRole="button" accessibilityLabel={`전체 코스 주의사항. ${overallRisk.join('. ')}`} style={styles.compactAlert} onPress={() => Alert.alert('전체 코스 주의사항', [...overallRisk, ...(selectedCandidate?.warnings ?? [])].join('\n'))} testID="route-course-warnings"><Icon name="warning" size={18} color={colors.warning} /><Text numberOfLines={1} style={[styles.warningBannerText, { flex: 1 }]}>전체 · {overallRisk[0]}</Text><Icon name="chevron" size={16} color={colors.warning} /></Pressable></View>}
+        {!!connectionError && <View style={styles.compactAlert}><Icon name="warning" size={18} color={colors.danger} /><Pressable accessibilityRole="button" onPress={() => Alert.alert('연결점 확인', connectionError)} style={{ flex: 1 }}><Text style={styles.warningBannerText}>구간 연결 확인</Text></Pressable>{repairWaypoint !== null && <Pressable accessibilityRole="button" accessibilityLabel="연결 경유점 위치 조정" style={styles.smallIconButton} onPress={() => { setInsertAfterWaypoint(null); setSelectedWaypoint(repairWaypoint); }} testID="route-fix-connection"><Icon name="target" color={colors.primary} /></Pressable>}</View>}
+      </ScrollView>
+      <View style={styles.bottomActions}>
+        {segments.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="GPX 공유" accessibilityHint={selectedMockIsBlocked ? '모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked || courseUnavailable }} disabled={selectedMockIsBlocked || courseUnavailable} onPress={exportGpx} style={[styles.secondaryButton, (selectedMockIsBlocked || courseUnavailable) && styles.disabled]} testID="route-gpx-share"><Icon name="share" color={colors.primary} /></Pressable>}
+        {segments.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="코스 저장" accessibilityHint={selectedMockIsBlocked ? '모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked || courseUnavailable }} disabled={selectedMockIsBlocked || courseUnavailable} onPress={openSaveRoute} style={[styles.secondaryButton, (selectedMockIsBlocked || courseUnavailable) && styles.disabled]} testID="route-save-open"><Icon name="bookmark" color={colors.primary} /></Pressable>}
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading || waypoints.length < 2 || gatewayState !== 'ready' }} disabled={loading || waypoints.length < 2 || gatewayState !== 'ready'} onPress={calculateRoute} style={[styles.primaryButton, (loading || waypoints.length < 2 || gatewayState !== 'ready') && styles.disabled]} testID="route-calculate">
+          {loading ? <ActivityIndicator color="white" /> : <><Icon name={segments.length ? 'undo' : 'route'} color="white" size={20} /><Text style={styles.primaryText}>{segments.length ? '다시 찾기' : '코스 찾기'}</Text></>}
+        </Pressable>
       </View>
 
       <Modal
@@ -498,58 +505,62 @@ export function RouteDesignerScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  eyebrow: { color: colors.primary, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
-  title: { color: colors.ink, fontSize: 24, fontWeight: '800', marginTop: 3 },
-  roundButton: { backgroundColor: colors.primarySoft, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 9 },
-  roundButtonText: { color: colors.primary, fontWeight: '700' },
+  header: { paddingHorizontal: 18, paddingVertical: 6, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: 'white' },
+  smallIconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  connector: { width: 12, height: 2, backgroundColor: colors.border },
+  pointDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  pointNumber: { fontSize: 11, fontWeight: '800', color: 'white' },
+  candidateHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  segmentChip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
+  segmentActive: { backgroundColor: '#FFF1DC', borderColor: '#D79743' },
+  roadOptions: { flexDirection: 'row', gap: 8 },
+  roadOption: { flex: 1, minHeight: 72, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  roadOptionActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  roadLabel: { color: colors.ink, fontSize: 12, fontWeight: '700' },
+  compactAlert: { marginHorizontal: 16, marginTop: 8, minHeight: 44, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF4D6', borderRadius: 12 },
+  courseSummary: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 12 },
+  title: { color: colors.ink, fontSize: 21, fontWeight: '800' },
   searchArea: { zIndex: 3, paddingHorizontal: 16, paddingBottom: 10 },
   searchRow: { flexDirection: 'row', gap: 8 },
   searchInput: { flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: colors.border, borderRadius: 13, paddingHorizontal: 14, minHeight: 44, color: colors.ink },
   searchButton: { backgroundColor: colors.ink, borderRadius: 13, paddingHorizontal: 16, justifyContent: 'center' },
-  searchButtonText: { color: 'white', fontWeight: '700' },
   searchResults: { position: 'absolute', top: 47, left: 16, right: 16, backgroundColor: 'white', borderRadius: 13, borderWidth: 1, borderColor: colors.border, paddingVertical: 4 },
   searchResult: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   searchResultTitle: { color: colors.ink, fontWeight: '700' },
   searchResultSubtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
-  map: { flex: 1, minHeight: 300, overflow: 'hidden' },
-  hint: { position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: 'rgba(16,37,26,0.86)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
+  map: { flex: 1, minHeight: 180, overflow: 'hidden' },
+  hint: { position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: 'rgba(16,37,26,0.86)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 6 },
   hintText: { color: 'white', fontSize: 12 },
   mapActions: { position: 'absolute', right: 12, bottom: 12, gap: 7 },
-  mapAction: { backgroundColor: 'white', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 5 },
-  panel: { backgroundColor: colors.card, paddingVertical: 12, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  panel: { maxHeight: '43%', flexGrow: 0, backgroundColor: colors.card, paddingTop: 10, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  editor: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  segmentChips: { gap: 8 },
   waypoints: { gap: 7, paddingHorizontal: 16, paddingBottom: 10 },
-  waypoint: { backgroundColor: colors.background, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7 },
+  waypoint: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.background, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 7 },
   waypointActive: { backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primary },
   waypointText: { color: colors.muted, fontSize: 12 },
-  waypointTextActive: { color: colors.primary, fontSize: 12, fontWeight: '700' },
-  deleteWaypoint: { borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7, borderWidth: 1, borderColor: '#F3B4AD' },
   presets: { gap: 8, paddingHorizontal: 16 },
-  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  chip: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.ink, fontWeight: '600' },
   chipTextActive: { color: 'white' },
-  count: { color: colors.muted, paddingHorizontal: 18, paddingTop: 15 },
   candidates: { gap: 10, paddingHorizontal: 16, paddingTop: 12 },
-  candidate: { width: 176, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12 },
+  candidate: { width: 142, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, gap: 6 },
   candidateActive: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   candidateTitle: { color: colors.ink, fontWeight: '800' },
-  metric: { color: colors.ink, fontWeight: '700', marginTop: 7 },
+  metric: { color: colors.ink, fontSize: 21, fontWeight: '800' },
   meta: { color: colors.muted, fontSize: 12, marginTop: 3 },
-  warning: { color: colors.warning, fontSize: 11, marginTop: 6 },
-  warningBanner: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, backgroundColor: '#FFF4D6', paddingHorizontal: 12, paddingVertical: 9 },
   warningBannerText: { color: '#8A5200', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   gatewayBanner: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: '#E7C47A', backgroundColor: '#FFF8E7', paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  gatewayTextArea: { flex: 1 },
   gatewayTitle: { color: colors.ink, fontSize: 13, fontWeight: '800' },
-  gatewayMessage: { color: colors.muted, fontSize: 11, marginTop: 2 },
   gatewayRetry: { borderRadius: 10, backgroundColor: colors.ink, paddingHorizontal: 12, paddingVertical: 8 },
   gatewayRetryText: { color: 'white', fontSize: 12, fontWeight: '800' },
-  bottomActions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 13 },
-  primaryButton: { flex: 2, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  bottomActions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 16, backgroundColor: colors.card },
+  primaryButton: { flex: 1, minHeight: 48, borderRadius: 14, backgroundColor: colors.primary, flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center' },
   primaryText: { color: 'white', fontWeight: '800' },
-  secondaryButton: { flex: 1, minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { color: colors.primary, fontWeight: '700' },
+  secondaryButton: { minWidth: 48, minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.4 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(16, 37, 26, 0.42)' },
   modalDismissArea: { flex: 1 },

@@ -62,13 +62,14 @@ export class MockRoutingProvider implements RoutingProvider {
       const path = createPath(input.waypoints, alternative);
       const distanceMeters = pathDistance(path);
       return {
-        id: `mock-${input.preset}-${alternative + 1}`,
+        id: `mock-${input.preset}-${input.roadPreference ?? 'recommended'}-${alternative + 1}`,
+        travelMode: input.roadPreference === 'walk' ? 'walk' as const : 'bicycle' as const,
         geometry: {
           type: 'LineString' as const,
           coordinates: path.map(({ longitude, latitude }) => [longitude, latitude]),
         },
         distanceMeters,
-        durationSeconds: Math.round(distanceMeters / MOCK_SPEED_METERS_PER_SECOND),
+        durationSeconds: Math.round(distanceMeters / (input.roadPreference === 'walk' ? 4 / 3.6 : MOCK_SPEED_METERS_PER_SECOND)),
         ascentMeters: 0,
         pavedRatio: null,
         cyclewayRatio: null,

@@ -31,6 +31,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: Require Python 3.11 for TMS conversion tests
+        run: python3 -c "import sys; assert sys.version_info >= (3, 11), 'Python 3.11+ is required for TMS tests'"
       - run: pnpm test
       - run: pnpm build
       - run: pnpm test:coverage

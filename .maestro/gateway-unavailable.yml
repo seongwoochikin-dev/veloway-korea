@@ -10,4 +10,4 @@ appId: ${APP_ID}
     visible:
       id: route-gateway-retry
     timeout: 10000
-- assertVisible: 라우팅 서버 연결 필요
+- assertVisible: 길찾기 연결 끊김

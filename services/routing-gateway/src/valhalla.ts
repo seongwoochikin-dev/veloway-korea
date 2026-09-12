@@ -9,6 +9,8 @@ import {
 import { createHash } from 'node:crypto';
 import { decodePolyline } from './polyline.js';
 import { presetToValhallaOptions } from './presets.js';
+import { analyzeEdges, rankCandidates, type ValhallaEdge } from './roadSafety.js';
+import { trafficContextForRoute, type TmsDataset } from './tms.js';
 
 interface ValhallaSummary {
   length: number;
@@ -35,92 +37,11 @@ interface HeightResponse {
   height?: Array<number | null>;
 }
 
-export interface ValhallaEdge {
-  length?: number;
-  surface?: string;
-  unpaved?: boolean;
-  cycle_lane?: string;
-  bicycle_network?: number;
-  use?: string;
-  road_class?: string;
-  tunnel?: boolean;
-}
-
-interface TraceAttributesResponse {
-  edges?: ValhallaEdge[];
-}
-
-export interface EdgeMetrics {
-  pavedRatio: number | null;
-  cyclewayRatio: number | null;
-  safetyScore: number;
-  confidence: 'high' | 'medium' | 'low';
-  warnings: string[];
-}
-
-const clamp = (value: number, minimum: number, maximum: number) =>
-  Math.min(maximum, Math.max(minimum, value));
-
+export { analyzeEdges } from './roadSafety.js';
+export type { ValhallaEdge, EdgeMetrics } from './roadSafety.js';
+interface TraceAttributesResponse { edges?: ValhallaEdge[] }
 function candidateId(coordinates: Coordinate[]): string {
-  return createHash('sha256')
-    .update(JSON.stringify(coordinates))
-    .digest('hex')
-    .slice(0, 16);
-}
-
-export function analyzeEdges(edges: readonly ValhallaEdge[], preset: RouteRequest['preset']): EdgeMetrics {
-  const total = edges.reduce((sum, edge) => sum + Math.max(0, edge.length ?? 0), 0);
-  if (total <= 0) {
-    return {
-      pavedRatio: null,
-      cyclewayRatio: null,
-      safetyScore: 50,
-      confidence: 'low',
-      warnings: ['도로 속성 데이터를 가져오지 못했습니다.'],
-    };
-  }
-
-  let knownSurface = 0;
-  let paved = 0;
-  let cycleway = 0;
-  let risk = 0;
-  let steps = 0;
-  let tunnels = 0;
-
-  for (const edge of edges) {
-    const length = Math.max(0, edge.length ?? 0);
-    if (edge.surface) {
-      knownSurface += length;
-      if (edge.surface.startsWith('paved') && !edge.unpaved) paved += length;
-    }
-    const hasCycleway = edge.use === 'cycleway' || Boolean(edge.bicycle_network) || (edge.cycle_lane !== undefined && edge.cycle_lane !== 'none');
-    if (hasCycleway) cycleway += length;
-    if (edge.use === 'steps') steps += length;
-    if (edge.tunnel) tunnels += length;
-    if (edge.road_class === 'trunk' || edge.road_class === 'primary') risk += length;
-    if (edge.road_class === 'residential' || edge.use === 'cycleway') risk -= length * 0.45;
-  }
-
-  const coverage = knownSurface / total;
-  const pavedRatio = coverage > 0 ? paved / knownSurface : null;
-  const cyclewayRatio = cycleway / total;
-  const riskRatio = clamp(risk / total, -0.5, 1);
-  const presetBonus = preset === 'safer' ? 6 : preset === 'paved' ? 3 : 0;
-  const safetyScore = Math.round(clamp(68 + cyclewayRatio * 24 - riskRatio * 28 - (tunnels / total) * 12 + presetBonus, 0, 100));
-  const warnings = [
-    ...(coverage < 0.8 ? ['노면 태그가 없는 구간이 포함됩니다.'] : []),
-    ...(steps > 0 ? ['계단 구간이 포함되어 현장 확인이 필요합니다.'] : []),
-    ...(tunnels / total > 0.05 ? ['터널 구간이 포함됩니다.'] : []),
-    ...(riskRatio > 0.25 ? ['간선도로 비중이 높아 주의가 필요합니다.'] : []),
-  ];
-
-  return {
-    pavedRatio,
-    cyclewayRatio,
-    safetyScore,
-    confidence: coverage >= 0.85 ? 'high' : coverage >= 0.5 ? 'medium' : 'low',
-    warnings,
-  };
+  return createHash('sha256').update(JSON.stringify(coordinates)).digest('hex').slice(0, 16);
 }
 
 export class ValhallaProvider implements RoutingProvider {
@@ -128,13 +49,26 @@ export class ValhallaProvider implements RoutingProvider {
     private readonly baseUrl: string,
     private readonly graphVersion: string,
     private readonly request: typeof fetch = fetch,
+    private readonly tmsDataset: TmsDataset | null = null,
   ) {}
 
   async route(input: RouteRequest, signal?: AbortSignal): Promise<RouteCandidate[]> {
+    if ((input.roadPreference ?? 'recommended') === 'recommended') {
+      // Compare actual cycleway- and road-biased routes even when Valhalla has no alternates.
+      const results = await Promise.allSettled(['cycleway', 'road'].map((roadPreference) =>
+        this.route({ ...input, roadPreference: roadPreference as 'cycleway' | 'road' }, signal)));
+      signal?.throwIfAborted();
+      const candidates = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+      if (!candidates.length) throw new Error('이 지점 사이에 자전거 경로를 찾지 못했습니다.');
+      return removeDuplicateCandidates(rankCandidates(candidates, 'recommended', input.preset)).slice(0, input.alternatives);
+    }
+    const walking = input.roadPreference === 'walk';
     const payload = {
       locations: input.waypoints.map(({ latitude: lat, longitude: lon }) => ({ lat, lon, type: 'break' })),
-      costing: 'bicycle',
-      costing_options: { bicycle: presetToValhallaOptions(input.preset) },
+      costing: walking ? 'pedestrian' : 'bicycle',
+      costing_options: walking
+        ? { pedestrian: { walking_speed: 4, walkway_factor: 0.5, sidewalk_factor: 0.5, step_penalty: 600, use_ferry: 0 } }
+        : { bicycle: presetToValhallaOptions(input.preset, input.roadPreference) },
       directions_options: { units: 'kilometers' },
       alternates: input.alternatives - 1,
     };
@@ -157,8 +91,11 @@ export class ValhallaProvider implements RoutingProvider {
       0,
       input.alternatives,
     );
-    const candidates = await Promise.all(trips.map((trip) => this.normalizeTrip(trip, input, signal)));
-    return removeDuplicateCandidates(candidates).slice(0, input.alternatives);
+    const normalized = await Promise.allSettled(trips.map((trip) => this.normalizeTrip(trip, input, signal)));
+    signal?.throwIfAborted();
+    const candidates = normalized.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+    if (!candidates.length) throw new Error('통행 가능한 경로를 확인하지 못했습니다. 지점이나 도로 유형을 변경해 주세요.');
+    return removeDuplicateCandidates(rankCandidates(candidates, input.roadPreference, input.preset)).slice(0, input.alternatives);
   }
 
   private async normalizeTrip(
@@ -172,13 +109,22 @@ export class ValhallaProvider implements RoutingProvider {
     });
     const [elevations, edgeGroups] = await Promise.all([
       this.fetchElevations(coordinates, signal),
-      Promise.all(trip.legs.map((leg) => this.fetchEdgeAttributes(leg.shape, signal))),
+      Promise.all(trip.legs.map((leg) => this.fetchEdgeAttributes(leg.shape, input.roadPreference === 'walk', signal))),
     ]);
-    const metrics = analyzeEdges(edgeGroups.flat(), input.preset);
-    const warnings = [...metrics.warnings, ...(elevations.length === 0 ? ['고도 데이터를 가져오지 못했습니다.'] : [])];
+    // Conservatively exclude motorway candidates even if a graph has bad access tags.
+    if (edgeGroups.some((edges) => edges.some((edge) => edge.road_class === 'motorway'))) {
+      throw new Error('자동차전용 고속도로 후보는 제공하지 않습니다.');
+    }
+    const metrics = analyzeEdges(edgeGroups.flatMap((edges, index) => edges.length ? edges : [{ length: trip.legs[index]?.summary.length }]), input.preset);
+    const walking = input.roadPreference === 'walk';
+    const warnings = [...(walking ? ['이 구간은 전 구간 하차하여 자전거를 끌고 걷습니다. 보행 경로의 자전거 반입 가능 여부는 현장에서 확인하세요.'] : []), ...metrics.warnings, ...(elevations.length === 0 ? ['고도 데이터를 가져오지 못했습니다.'] : [])];
 
     return {
-      id: candidateId(coordinates),
+      id: `${walking ? 'walk' : 'bike'}-${candidateId(coordinates)}`,
+      travelMode: walking ? 'walk' : 'bicycle',
+      roadSafety: metrics.roadSafety,
+      trafficContext: trafficContextForRoute(this.tmsDataset, coordinates),
+      safetyModelVersion: 'road-risk-v1',
       geometry: {
         type: 'LineString',
         coordinates: coordinates.map(({ longitude, latitude }) => [longitude, latitude]),
@@ -215,7 +161,7 @@ export class ValhallaProvider implements RoutingProvider {
     }
   }
 
-  private async fetchEdgeAttributes(encodedPolyline: string, signal?: AbortSignal): Promise<ValhallaEdge[]> {
+  private async fetchEdgeAttributes(encodedPolyline: string, walking: boolean, signal?: AbortSignal): Promise<ValhallaEdge[]> {
     try {
       const response = await this.request(`${this.baseUrl}/trace_attributes`, {
         method: 'POST',
@@ -223,12 +169,13 @@ export class ValhallaProvider implements RoutingProvider {
         body: JSON.stringify({
           encoded_polyline: encodedPolyline,
           shape_match: 'edge_walk',
-          costing: 'bicycle',
+          costing: walking ? 'pedestrian' : 'bicycle',
+          directions_options: { units: 'kilometers' },
           filters: {
             action: 'include',
             attributes: [
               'edge.length', 'edge.surface', 'edge.unpaved', 'edge.cycle_lane',
-              'edge.bicycle_network', 'edge.use', 'edge.road_class', 'edge.tunnel',
+              'edge.use', 'edge.road_class', 'edge.tunnel', 'edge.speed_limit', 'edge.lane_count',
             ],
           },
         }),

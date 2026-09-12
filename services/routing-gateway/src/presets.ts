@@ -1,4 +1,4 @@
-import type { RoutePreset } from '@veloway/domain';
+import type { RoadPreference, RoutePreset } from '@veloway/domain';
 
 export interface ValhallaBicycleOptions {
   bicycle_type: 'Hybrid';
@@ -49,4 +49,6 @@ const presets: Record<RoutePreset, ValhallaBicycleOptions> = {
   },
 };
 
-export const presetToValhallaOptions = (preset: RoutePreset) => presets[preset];
+export function presetToValhallaOptions(preset: RoutePreset, preference: RoadPreference = 'recommended') {
+  return { ...presets[preset], use_roads: preference === 'road' ? 0.8 : preference === 'cycleway' ? 0 : Math.min(presets[preset].use_roads, 0.15) };
+}

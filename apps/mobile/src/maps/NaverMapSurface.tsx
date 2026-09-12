@@ -5,7 +5,7 @@ import {
   type NaverMapViewRef,
 } from '@mj-studio/react-native-naver-map';
 import type { CameraOptions, Coordinate, MapMarker, MapPolyline } from '@veloway/domain';
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as Location from 'expo-location';
 
@@ -26,6 +26,28 @@ export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function Na
   ref,
 ) {
   const mapRef = useRef<NaverMapViewRef>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!ready || !polylines.length) return;
+    let south = Infinity, north = -Infinity, west = Infinity, east = -Infinity;
+    for (const line of polylines) {
+      for (const point of line.coordinates) {
+        south = Math.min(south, point.latitude);
+        north = Math.max(north, point.latitude);
+        west = Math.min(west, point.longitude);
+        east = Math.max(east, point.longitude);
+      }
+    }
+    if (!Number.isFinite(south)) return;
+    const latitudePadding = Math.max((north - south) * 0.22, 0.0005);
+    const longitudePadding = Math.max((east - west) * 0.12, 0.0005);
+    mapRef.current?.animateCameraWithTwoCoords({
+      coord1: { latitude: south - latitudePadding, longitude: west - longitudePadding },
+      coord2: { latitude: north + latitudePadding, longitude: east + longitudePadding },
+      duration: 350,
+    });
+  }, [polylines, ready]);
 
   useImperativeHandle(ref, () => ({
     moveCamera(options) {
@@ -49,6 +71,7 @@ export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function Na
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialCamera={{ latitude: 37.5665, longitude: 126.978, zoom: 12 }}
+        onInitialized={() => setReady(true)}
         isShowLocationButton
         isExtentBoundedInKorea
         layerGroups={{ BUILDING: true, TRAFFIC: false, TRANSIT: false, BICYCLE: true, MOUNTAIN: false, CADASTRAL: false }}
@@ -59,6 +82,8 @@ export const NaverMapSurface = forwardRef<NaverMapSurfaceRef, Props>(function Na
             key={marker.id}
             latitude={marker.coordinate.latitude}
             longitude={marker.coordinate.longitude}
+            width={24}
+            height={32}
             caption={{ text: marker.label ?? String(index + 1) }}
           />
         ))}

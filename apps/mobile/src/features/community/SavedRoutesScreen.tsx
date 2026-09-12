@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthProvider';
 import { colors } from '@/theme';
+import { RideIllustration, Icon } from '@/ui/Icon';
 import { listMyRoutes, listSavedRoutes } from './communityApi';
 import { RouteList } from './RouteList';
 
@@ -31,7 +32,6 @@ export function SavedRoutesScreen() {
     <SafeAreaView style={styles.screen} edges={['top']} testID="saved-routes-screen">
       <View style={styles.header}>
         <View>
-          <Text style={styles.eyebrow}>MY RIDES</Text>
           <Text style={styles.title}>저장한 코스</Text>
         </View>
         <View accessibilityRole="tablist" style={styles.sections}>
@@ -61,14 +61,14 @@ export function SavedRoutesScreen() {
       ) : session ? (
         <RouteList
           loader={loader}
-          emptyMessage={section === 'mine' ? '아직 만든 코스가 없습니다.' : '북마크한 코스가 없습니다.'}
+          emptyMessage={section === 'mine' ? '첫 코스를 만들어 보세요' : '마음에 드는 코스를 담아 보세요'}
         />
       ) : (
         <View style={styles.loginCard}>
-          <Text style={styles.loginTitle}>로그인이 필요합니다</Text>
-          <Text style={styles.loginDescription}>로그인하면 직접 만든 코스와 북마크를 모든 기기에서 확인할 수 있습니다.</Text>
-          <Pressable onPress={() => router.push('/(tabs)/profile')} style={styles.loginButton} testID="saved-login-link">
-            <Text style={styles.loginButtonText}>로그인하러 가기</Text>
+          <RideIllustration />
+          <Text style={styles.loginTitle}>나만의 코스 모음</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/(tabs)/profile')} style={styles.loginButton} testID="saved-login-link">
+            <Icon name="user" color="white" size={20} /><Text style={styles.loginButtonText}>로그인</Text>
           </Pressable>
         </View>
       )}
@@ -78,17 +78,15 @@ export function SavedRoutesScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8, gap: 14 },
-  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
   title: { color: colors.ink, fontSize: 26, fontWeight: '800', marginTop: 2 },
   sections: { flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: '#E8EFEB', padding: 3, borderRadius: 11 },
-  sectionButton: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
+  sectionButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
   sectionActive: { backgroundColor: colors.card },
   sectionText: { color: colors.muted, fontWeight: '600' },
   sectionTextActive: { color: colors.primary, fontWeight: '800' },
   loader: { flex: 1 },
   loginCard: { margin: 20, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 20 },
-  loginTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
-  loginDescription: { color: colors.muted, lineHeight: 21, marginTop: 8 },
-  loginButton: { backgroundColor: colors.primary, borderRadius: 13, padding: 14, alignItems: 'center', marginTop: 18 },
+  loginTitle: { color: colors.ink, fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  loginButton: { backgroundColor: colors.primary, borderRadius: 13, padding: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, marginTop: 18 },
   loginButtonText: { color: 'white', fontWeight: '800' },
 });

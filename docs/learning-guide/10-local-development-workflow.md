@@ -4,7 +4,7 @@
 
 - 저장소를 안전하게 설치하고 각 서비스를 실행합니다.
 - 환경 변수와 비밀의 경계를 이해합니다.
-- 작은 기능 브랜치를 만들고 검증·리뷰까지 완료합니다.
+- 작은 기능 브랜치를 만들고 구현·테스트까지 완료합니다.
 
 ## 필요한 도구
 
@@ -15,7 +15,6 @@
 - pnpm 11
 - 코드 편집기
 - GitHub CLI `gh`(원격 작업 시)
-- Claude CLI(리뷰 실행 시, 별도 계정/사용량 필요)
 
 ### 모바일
 
@@ -66,9 +65,9 @@ cp .env.example .env
 - 네이버 서버용 Client Secret
 - 데이터베이스 비밀번호
 - 배포/서명 자격 증명
-- Claude/GitHub 개인 토큰
+- GitHub 개인 토큰
 
-이 값은 `EXPO_PUBLIC_`, `NEXT_PUBLIC_`, 모바일 코드, 리뷰 prompt, 테스트 snapshot, 로그에 넣지 않습니다.
+이 값은 `EXPO_PUBLIC_`, `NEXT_PUBLIC_`, 모바일 코드, 공유 메시지, 테스트 snapshot, 로그에 넣지 않습니다.
 
 ## 서비스 실행 순서
 
@@ -153,10 +152,9 @@ git diff --check
 git status
 git add <검토한 파일>
 git commit -m "feat: explain routing presets"
-REVIEW_INTENT="추천 프리셋 설명과 접근성" pnpm review:claude origin/main
 ```
 
-Claude P0/P1을 해소하고 재검토한 뒤 사람이 PR을 승인합니다. `main`에 직접 기능 커밋을 쌓기보다 작은 브랜치와 PR을 사용합니다.
+Codex가 변경과 관련된 테스트를 완료하고 결과를 PR에 기록합니다. `main`에 직접 기능 커밋을 쌓기보다 작은 브랜치와 PR을 사용합니다.
 
 ## 문제 발생 시 확인 순서
 
@@ -196,5 +194,5 @@ Claude P0/P1을 해소하고 재검토한 뒤 사람이 PR을 승인합니다. `
 
 - 외부 서비스 없이 테스트 가능한 범위와 실제 서비스가 필요한 범위를 구분합니다.
 - 비밀을 노출하지 않고 환경 변수를 구성합니다.
-- 브랜치→구현→검증→Claude 리뷰→사람 승인 흐름을 수행합니다.
+- 브랜치→구현→테스트→PR→출시 인계 흐름을 수행합니다.
 

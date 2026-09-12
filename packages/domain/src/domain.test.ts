@@ -49,3 +49,22 @@ describe('GPX 1.1', () => {
     expect(gpx).toContain('<trkpt lat="37.5665" lon="126.978"><ele>12</ele></trkpt>');
   });
 });
+
+describe('GPX travel instructions', () => {
+  it('omits the dismount description for a bicycle-only route', () => {
+    expect(serializeGpx('코스', candidate('bike'))).not.toContain('<desc>');
+  });
+  it('exports the whole-route walking instruction and escapes the track name', () => {
+    const gpx = serializeGpx('도보 <코스> & "길"', { ...candidate('walk'), travelMode: 'walk' });
+    expect(gpx).toContain('<desc>전 구간 하차하여 자전거를 끌고 걷는 경로입니다.</desc>');
+    expect(gpx).toContain('도보 &lt;코스&gt; &amp; &quot;길&quot;');
+  });
+  it('identifies only walking legs in a mixed course', () => {
+    const segments: NonNullable<RouteCandidate['segments']> = [
+      { fromWaypointIndex: 0, preference: 'cycleway', candidateId: 'a', travelMode: 'bicycle', graphVersion: 'test' },
+      { fromWaypointIndex: 1, preference: 'walk', candidateId: 'b', travelMode: 'walk', graphVersion: 'test' },
+      { fromWaypointIndex: 2, preference: 'walk', candidateId: 'c', travelMode: 'walk', graphVersion: 'test' },
+    ];
+    expect(serializeGpx('코스', { ...candidate('mixed'), segments })).toContain('<desc>2구간, 3구간: 하차하여 자전거를 끌고 걷는 구간입니다.</desc>');
+  });
+});

@@ -11,6 +11,7 @@ const envSchema = z.object({
   ALLOWED_ORIGINS: z.string().default('http://localhost:8081'),
   GRAPH_VERSION: z.string().default('local-dev'),
   ROUTING_PROVIDER: z.enum(['valhalla', 'mock']).default('valhalla'),
+  TMS_DATA_PATH: z.string().min(1).optional(),
   NAVER_MAPS_CLIENT_ID: z.string().min(1).optional(),
   NAVER_MAPS_CLIENT_SECRET: z.string().min(1).optional(),
   NAVER_GEOCODING_URL: z.string().url().default('https://maps.apigw.ntruss.com/map-geocode/v2/geocode'),

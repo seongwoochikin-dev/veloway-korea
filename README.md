@@ -15,7 +15,7 @@
 
 ## 로컬 시작
 
-Node.js 22 이상, pnpm 11, Android SDK와 Docker가 필요합니다. 최초 설정과 장애 복구는 [앱 개발 실행 가이드](docs/learning-guide/12-app-development-run-guide.md)를 따르세요.
+Node.js 22 이상, pnpm 11, Python 3.11 이상(`python3`, TMS 변환·테스트용), Android SDK와 Docker가 필요합니다. 최초 설정과 장애 복구는 [앱 개발 실행 가이드](docs/learning-guide/12-app-development-run-guide.md)를 따르세요. 교통량 데이터 준비는 [TMS 연결 가이드](docs/tms-traffic.md)를 참고하세요.
 
 ```bash
 pnpm install
@@ -56,29 +56,13 @@ Android 에뮬레이터가 로컬 API에 접근하도록 `adb reverse tcp:54321 
 
 새 Supabase 프로젝트는 Data API 자동 노출이 꺼져 있을 수 있습니다. 초기 migration이 필요한 `GRANT`와 RLS를 모두 선언하므로 둘을 분리해 제거하지 마세요.
 
-## Claude 리뷰
+## 에이전트 역할
 
-변경을 커밋하고 다음을 실행합니다.
+- **Codex — 앱 개발 담당**: 기능·UI·백엔드 구현, 오류 수정, 테스트, 빌드와 기술 문서를 책임집니다.
+- **Claude — 모바일 앱 출시 컨설턴트·실행 담당**: 출시 계획, Google Play Console 등록·제출, 스토어 자료, 테스트 배포 운영, 심사 대응과 출시 운영을 책임집니다.
 
-```bash
-REVIEW_INTENT="코스 생성 수직 슬라이스" pnpm review:claude origin/main
-```
-
-스크립트는 diff의 일반적인 비밀 패턴을 가린 뒤 Claude를 읽기 전용 plan 모드로 호출합니다. 보안·RLS·인증·라우팅·데이터 손실 가능성이 있는 변경은 Claude Opus 5, 일반 앱 코드는 Sonnet, 문서 전용 변경은 Haiku로 자동 라우팅합니다. 위험 변경이 하나라도 섞이면 전체를 Opus 5로 검토합니다.
-
-수동으로 검토 등급을 올릴 수도 있습니다.
-
-```bash
-REVIEW_TIER=critical REVIEW_INTENT="계정 삭제 경계 재검토" pnpm review:claude origin/main
-```
-
-P0/P1은 수정 또는 근거 있는 반박 후 재검토해야 합니다. 최종 병합은 사람이 승인합니다.
-
-개발 실행 시에는 변경된 diff만 자동 검토하며 같은 diff는 캐시합니다. 병합 전 필수 검토는 다음 명령을 사용합니다.
-
-```bash
-pnpm review:claude:required
-```
+`pnpm app:dev`는 일반 자동 테스트와 로컬 실행 환경 확인 후 앱을 실행합니다.
+역할과 인계 기준은 [에이전트 역할](docs/release/agent-roles.md), Claude의 작업 지침은 [CLAUDE.md](CLAUDE.md)를 따릅니다.
 
 ## 출시 차단 조건
 

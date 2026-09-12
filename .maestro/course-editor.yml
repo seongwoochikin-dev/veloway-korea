@@ -1,0 +1,60 @@
+# Requires the real local Valhalla gateway (not mock) and the existing development APK.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: route-designer-screen
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 10000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,30%
+- tapOn:
+    point: 50%,33%
+- tapOn:
+    point: 65%,37%
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-candidate-0
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: route-segment-1
+    direction: DOWN
+- tapOn:
+    id: route-segment-1
+- scrollUntilVisible:
+    element:
+      id: route-road-walk
+    direction: DOWN
+- tapOn:
+    id: route-road-walk
+- extendedWaitUntil:
+    visible:
+      id: route-save-open
+      enabled: true
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: route-road-safety
+    direction: DOWN
+- assertVisible: .*하차·도보.*
+- scrollUntilVisible:
+    element:
+      id: route-insert-waypoint
+    direction: UP
+- tapOn:
+    id: route-insert-waypoint
+- tapOn:
+    point: 55%,30%
+- assertNotVisible:
+    id: route-save-open
+- assertVisible:
+    id: route-waypoint-3

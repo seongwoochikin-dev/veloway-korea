@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isE2EAuthEnabled, useAuth } from '@/auth/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/theme';
+import { Icon, RideIllustration } from '@/ui/Icon';
 
 export function ProfileScreen() {
   const { session, loading, signIn, signInForE2E, signOut } = useAuth();
@@ -29,20 +30,21 @@ export function ProfileScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']} testID="profile-screen">
       <Text style={styles.title}>내 정보</Text>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
       <View style={styles.card}>
         {loading || busy ? <ActivityIndicator color={colors.primary} /> : session ? (
           <>
+            <View style={styles.avatar}><Icon name="user" size={36} color={colors.primary} /></View>
             <Text style={styles.name}>{session.user.email ?? 'RideKorea 라이더'}</Text>
-            <Text style={styles.description}>내 코스와 북마크가 안전하게 동기화됩니다.</Text>
-            <Pressable onPress={() => void run(signOut)} style={styles.secondary} testID="profile-sign-out"><Text style={styles.secondaryText}>로그아웃</Text></Pressable>
-            <Pressable onPress={confirmDelete} style={styles.delete} testID="profile-delete-account"><Text style={styles.deleteText}>계정 삭제</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void run(signOut)} style={styles.secondary} testID="profile-sign-out"><Text style={styles.secondaryText}>로그아웃</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={confirmDelete} style={styles.delete} testID="profile-delete-account"><Text style={styles.deleteText}>계정 삭제</Text></Pressable>
           </>
         ) : (
           <>
-            <Text style={styles.name}>라이딩 기록을 이어가세요</Text>
-            <Text style={styles.description}>Google 또는 Apple 계정으로 로그인할 수 있습니다.</Text>
-            <Pressable onPress={() => void run(() => signIn('google'))} style={styles.primary} testID="profile-sign-in-google"><Text style={styles.primaryText}>Google로 계속</Text></Pressable>
-            <Pressable onPress={() => void run(() => signIn('apple'))} style={styles.apple} testID="profile-sign-in-apple"><Text style={styles.appleText}>Apple로 계속</Text></Pressable>
+            <RideIllustration />
+            <Text style={styles.name}>나의 라이딩, 한곳에</Text>
+            <Pressable accessibilityRole="button" onPress={() => void run(() => signIn('google'))} style={styles.primary} testID="profile-sign-in-google"><Text style={styles.primaryText}>Google로 계속</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void run(() => signIn('apple'))} style={styles.apple} testID="profile-sign-in-apple"><Text style={styles.appleText}>Apple로 계속</Text></Pressable>
             {isE2EAuthEnabled && (
               <Pressable onPress={() => void run(signInForE2E)} style={styles.e2e} testID="profile-sign-in-e2e">
                 <Text style={styles.e2eText}>로컬 테스트 계정으로 로그인</Text>
@@ -51,7 +53,8 @@ export function ProfileScreen() {
           </>
         )}
       </View>
-      <Text style={styles.notice}>위치 정보는 코스 생성에만 사용하며 실시간 추적은 하지 않습니다.</Text>
+      <Pressable accessibilityRole="button" style={styles.privacy} onPress={() => Alert.alert('위치 정보', '위치 정보는 코스 생성에만 사용하며 실시간 추적은 하지 않습니다.')}><Icon name="lock" size={16} color={colors.muted} /><Text style={styles.notice}>위치 정보 안내</Text></Pressable>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -60,8 +63,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 20 },
   title: { color: colors.ink, fontSize: 26, fontWeight: '800', marginBottom: 20 },
   card: { backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 12 },
-  name: { color: colors.ink, fontSize: 18, fontWeight: '800' },
-  description: { color: colors.muted, lineHeight: 21, marginBottom: 8 },
+  name: { color: colors.ink, fontSize: 18, fontWeight: '800', textAlign: 'center' },
+  avatar: { alignSelf: 'center', width: 76, height: 76, borderRadius: 38, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  privacy: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12 },
   primary: { backgroundColor: colors.primary, borderRadius: 13, padding: 14, alignItems: 'center' },
   primaryText: { color: 'white', fontWeight: '800' },
   apple: { backgroundColor: '#111', borderRadius: 13, padding: 14, alignItems: 'center' },
@@ -70,7 +74,7 @@ const styles = StyleSheet.create({
   e2eText: { color: colors.warning, fontWeight: '800' },
   secondary: { borderWidth: 1, borderColor: colors.border, borderRadius: 13, padding: 14, alignItems: 'center' },
   secondaryText: { color: colors.ink, fontWeight: '700' },
-  delete: { padding: 10, alignItems: 'center' },
+  delete: { minHeight: 44, padding: 10, alignItems: 'center', justifyContent: 'center' },
   deleteText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
-  notice: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 18 },
+  notice: { color: colors.muted, fontSize: 12, lineHeight: 18 },
 });
