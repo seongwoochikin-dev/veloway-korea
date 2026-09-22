@@ -1,0 +1,62 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: profile-sign-out
+    timeout: 20000
+- assertVisible: ${TEST_EMAIL}
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-profile
+- extendedWaitUntil:
+    visible:
+      id: profile-sign-out
+    timeout: 20000
+- assertVisible: ${TEST_EMAIL}
+- tapOn:
+    id: tab-design
+- extendedWaitUntil:
+    notVisible:
+      id: route-gateway-status
+    timeout: 15000
+- tapOn:
+    id: route-reset
+- tapOn:
+    point: 30%,30%
+- tapOn:
+    point: 65%,37%
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-save-open
+      enabled: true
+    timeout: 30000
+- tapOn:
+    id: route-save-open
+- eraseText: 12
+- inputText: ${TEST_ROUTE_NAME}
+- tapOn:
+    id: route-save-submit
+- extendedWaitUntil:
+    visible: 내 코스에 저장했습니다.
+    timeout: 15000
+- tapOn: "확인|OK"
+- tapOn:
+    id: tab-saved
+- extendedWaitUntil:
+    visible: ${TEST_ROUTE_NAME}
+    timeout: 15000
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: profile-sign-out
+- assertVisible:
+    id: profile-sign-in-email
+- tapOn:
+    id: tab-design
+- assertNotVisible:
+    id: route-waypoint-0
+- tapOn:
+    id: tab-profile

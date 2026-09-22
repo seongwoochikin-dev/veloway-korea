@@ -1,32 +1,21 @@
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/auth/AuthProvider';
 import { colors } from '@/theme';
 import { RideIllustration, Icon } from '@/ui/Icon';
-import { listMyRoutes, listSavedRoutes } from './communityApi';
+import { listMyRoutes, listSavedRoutes, toggleBookmark } from './communityApi';
 import { RouteList } from './RouteList';
 
 export function SavedRoutesScreen() {
   const [section, setSection] = useState<'mine' | 'bookmarks'>('mine');
-  const [focusVersion, setFocusVersion] = useState(0);
-  const hasFocused = useRef(false);
   const { session, loading } = useAuth();
   const router = useRouter();
   const loader = useCallback(
     () => section === 'mine' ? listMyRoutes() : listSavedRoutes(),
-    // focusVersion intentionally refreshes the list whenever this tab regains focus.
-    [focusVersion, section],
+    [section],
   );
-
-  useFocusEffect(useCallback(() => {
-    if (!hasFocused.current) {
-      hasFocused.current = true;
-      return;
-    }
-    setFocusVersion((current) => current + 1);
-  }, []));
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']} testID="saved-routes-screen">
@@ -60,7 +49,9 @@ export function SavedRoutesScreen() {
         <ActivityIndicator style={styles.loader} color={colors.primary} />
       ) : session ? (
         <RouteList
+          key={`${session.user.id}:${section}`}
           loader={loader}
+          onBookmark={section === 'bookmarks' ? toggleBookmark : undefined}
           emptyMessage={section === 'mine' ? '첫 코스를 만들어 보세요' : '마음에 드는 코스를 담아 보세요'}
         />
       ) : (

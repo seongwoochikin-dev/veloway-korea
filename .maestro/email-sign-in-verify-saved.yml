@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: profile-sign-out
+    timeout: 20000
+- assertVisible: ${TEST_EMAIL}
+- tapOn:
+    id: tab-saved
+- extendedWaitUntil:
+    visible: ${TEST_ROUTE_NAME}
+    timeout: 15000
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: profile-sign-out
+- assertVisible:
+    id: profile-sign-in-email

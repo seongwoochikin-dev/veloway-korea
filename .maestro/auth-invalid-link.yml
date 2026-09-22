@@ -1,0 +1,22 @@
+appId: ${APP_ID}
+---
+- openLink:
+    link: veloway://auth/callback?code=invalid-local-test-code
+    autoVerify: true
+- runFlow:
+    when:
+      visible: Open with
+    commands:
+      - tapOn:
+          text: ^RideKorea$
+      - tapOn:
+          text: Just once
+          optional: true
+- extendedWaitUntil:
+    visible:
+      id: auth-callback-retry
+    timeout: 20000
+- tapOn:
+    id: auth-callback-retry
+- assertVisible:
+    id: profile-sign-in-email

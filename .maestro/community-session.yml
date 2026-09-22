@@ -1,0 +1,66 @@
+# Uses the signed-in local email test account and its temporary public route.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: tab-community
+- tapOn:
+    id: community-sort-latest
+- extendedWaitUntil:
+    visible: ${TEST_ROUTE_NAME}
+    timeout: 15000
+- tapOn:
+    id: route-like-0
+- extendedWaitUntil:
+    visible:
+      id: route-like-0
+      selected: true
+    timeout: 15000
+- tapOn:
+    id: route-bookmark-0
+- extendedWaitUntil:
+    visible:
+      id: route-bookmark-0
+      selected: true
+    timeout: 15000
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-community
+- extendedWaitUntil:
+    visible:
+      id: route-like-0
+      selected: true
+    timeout: 15000
+- assertVisible:
+    id: route-bookmark-0
+    selected: true
+- takeScreenshot: .artifacts/maestro/email-sign-in/community-selected
+- tapOn:
+    id: route-clone-0
+- extendedWaitUntil:
+    visible: 내 비공개 코스로 복제했습니다.
+    timeout: 15000
+- tapOn: "확인|OK"
+- tapOn:
+    id: route-report-0
+- tapOn: 위험한 경로
+- extendedWaitUntil:
+    visible: 신고를 접수했습니다.
+    timeout: 15000
+- tapOn: "확인|OK"
+- tapOn:
+    id: tab-saved
+- tapOn:
+    id: saved-section-bookmarks
+- extendedWaitUntil:
+    visible: ${TEST_ROUTE_NAME}
+    timeout: 15000
+- tapOn:
+    id: route-bookmark-0
+- extendedWaitUntil:
+    notVisible: ${TEST_ROUTE_NAME}
+    timeout: 15000
+- tapOn:
+    id: saved-section-mine
+- tapOn:
+    id: tab-profile

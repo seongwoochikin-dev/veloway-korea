@@ -97,6 +97,26 @@ export function RouteDesignerScreen() {
   const [saving, setSaving] = useState(false);
   const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
   const { session } = useAuth();
+  const previousUserId = useRef(session?.user.id);
+
+  useEffect(() => {
+    const nextUserId = session?.user.id;
+    const previous = previousUserId.current;
+    previousUserId.current = nextUserId;
+    if (!previous || previous === nextUserId) return;
+    // Logging out must also clear the mounted editor, not only its disk draft.
+    routeRequest.current?.abort();
+    setWaypoints([]);
+    setSegments([]);
+    setActiveSegment(0);
+    setPreset('balanced');
+    setLoading(false);
+    setSaveForm(null);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSelectedWaypoint(null);
+    setInsertAfterWaypoint(null);
+  }, [session?.user.id]);
   const provider = useMemo(() => new GatewayRoutingProvider(), []);
   const gatewayHealthMonitor = useMemo(() => new GatewayHealthMonitor(), []);
   const adapter = useMemo(
@@ -387,8 +407,8 @@ export function RouteDesignerScreen() {
         {selectedCandidate && <View style={styles.courseSummary} testID="route-course-summary"><Icon name="route" size={18} color={colors.primary} /><Text style={styles.candidateTitle}>{formatDistance(selectedCandidate.distanceMeters)}</Text><Icon name="clock" size={16} color={colors.muted} /><Text style={styles.meta}>{formatDuration(selectedCandidate.durationSeconds)}</Text></View>}
         {pendingSegment >= 0 && <Pressable accessibilityRole="button" onPress={() => setActiveSegment(pendingSegment)} style={styles.compactAlert} testID="route-pending-segments"><Icon name="warning" size={18} color={colors.warning} /><Text style={styles.warningBannerText}>{segments.filter((segment) => segment.error).length}개 구간 재계산</Text><Icon name="chevron" size={16} /></Pressable>}
         {overallRisk.length > 0 && <View accessibilityLiveRegion="polite" testID="route-course-risk"><Pressable accessibilityRole="button" accessibilityLabel={`전체 코스 주의사항. ${overallRisk.join('. ')}`} style={styles.compactAlert} onPress={() => Alert.alert('전체 코스 주의사항', [...overallRisk, ...(selectedCandidate?.warnings ?? [])].join('\n'))} testID="route-course-warnings"><Icon name="warning" size={18} color={colors.warning} /><Text numberOfLines={1} style={[styles.warningBannerText, { flex: 1 }]}>전체 · {overallRisk[0]}</Text><Icon name="chevron" size={16} color={colors.warning} /></Pressable></View>}
-        {!!connectionError && <View style={styles.compactAlert}><Icon name="warning" size={18} color={colors.danger} /><Pressable accessibilityRole="button" onPress={() => Alert.alert('연결점 확인', connectionError)} style={{ flex: 1 }}><Text style={styles.warningBannerText}>구간 연결 확인</Text></Pressable>{repairWaypoint !== null && <Pressable accessibilityRole="button" accessibilityLabel="연결 경유점 위치 조정" style={styles.smallIconButton} onPress={() => { setInsertAfterWaypoint(null); setSelectedWaypoint(repairWaypoint); }} testID="route-fix-connection"><Icon name="target" color={colors.primary} /></Pressable>}</View>}
       </ScrollView>
+      {!!connectionError && <View accessibilityLiveRegion="polite" style={styles.compactAlert} testID="route-connection-error"><Icon name="warning" size={18} color={colors.danger} /><Pressable accessibilityRole="button" accessibilityLabel={`저장 전 구간 연결 확인. ${connectionError}`} onPress={() => Alert.alert('연결점 확인', connectionError)} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}><Text style={styles.warningBannerText}>저장 전 연결점 조정</Text></Pressable>{repairWaypoint !== null && <Pressable accessibilityRole="button" accessibilityLabel="연결 경유점 위치 조정" style={styles.smallIconButton} onPress={() => { setInsertAfterWaypoint(null); setSelectedWaypoint(repairWaypoint); }} testID="route-fix-connection"><Icon name="target" color={colors.primary} /></Pressable>}</View>}
       <View style={styles.bottomActions}>
         {segments.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="GPX 공유" accessibilityHint={selectedMockIsBlocked ? '모의 경로는 공유할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked || courseUnavailable }} disabled={selectedMockIsBlocked || courseUnavailable} onPress={exportGpx} style={[styles.secondaryButton, (selectedMockIsBlocked || courseUnavailable) && styles.disabled]} testID="route-gpx-share"><Icon name="share" color={colors.primary} /></Pressable>}
         {segments.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="코스 저장" accessibilityHint={selectedMockIsBlocked ? '모의 경로는 저장할 수 없습니다.' : undefined} accessibilityState={{ disabled: selectedMockIsBlocked || courseUnavailable }} disabled={selectedMockIsBlocked || courseUnavailable} onPress={openSaveRoute} style={[styles.secondaryButton, (selectedMockIsBlocked || courseUnavailable) && styles.disabled]} testID="route-save-open"><Icon name="bookmark" color={colors.primary} /></Pressable>}

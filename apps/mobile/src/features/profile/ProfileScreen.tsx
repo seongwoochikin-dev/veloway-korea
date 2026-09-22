@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isE2EAuthEnabled, useAuth } from '@/auth/AuthProvider';
+import { EmailSignInForm } from '@/auth/EmailSignInForm';
 import { supabase } from '@/lib/supabase';
 import { colors } from '@/theme';
 import { Icon, RideIllustration } from '@/ui/Icon';
 
 export function ProfileScreen() {
-  const { session, loading, signIn, signInForE2E, signOut } = useAuth();
+  const { session, loading, signIn, sendSignInEmail, signInForE2E, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
@@ -30,7 +31,7 @@ export function ProfileScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']} testID="profile-screen">
       <Text style={styles.title}>내 정보</Text>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
       <View style={styles.card}>
         {loading || busy ? <ActivityIndicator color={colors.primary} /> : session ? (
           <>
@@ -45,6 +46,7 @@ export function ProfileScreen() {
             <Text style={styles.name}>나의 라이딩, 한곳에</Text>
             <Pressable accessibilityRole="button" onPress={() => void run(() => signIn('google'))} style={styles.primary} testID="profile-sign-in-google"><Text style={styles.primaryText}>Google로 계속</Text></Pressable>
             <Pressable accessibilityRole="button" onPress={() => void run(() => signIn('apple'))} style={styles.apple} testID="profile-sign-in-apple"><Text style={styles.appleText}>Apple로 계속</Text></Pressable>
+            <EmailSignInForm send={sendSignInEmail} />
             {isE2EAuthEnabled && (
               <Pressable onPress={() => void run(signInForE2E)} style={styles.e2e} testID="profile-sign-in-e2e">
                 <Text style={styles.e2eText}>로컬 테스트 계정으로 로그인</Text>

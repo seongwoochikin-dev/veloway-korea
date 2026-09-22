@@ -2,9 +2,10 @@ import type { Session } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
-import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isSupabaseConfigured, secureStoreAdapter, supabase } from '@/lib/supabase';
 import { isE2EFeatureEnabled } from '@/config/e2eBuild';
+import { AuthCodeExchange, emailAuthErrorMessage, normalizeSignInEmail } from './emailAuth';
 import {
   OAUTH_REDIRECT_PATH,
   OAUTH_REDIRECT_SCHEME,
@@ -18,6 +19,8 @@ type AuthContextValue = {
   session: Session | null;
   loading: boolean;
   signIn: (provider: 'google' | 'apple') => Promise<void>;
+  sendSignInEmail: (email: string) => Promise<void>;
+  completeSignIn: (url: string) => Promise<void>;
   signInForE2E: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -32,15 +35,44 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  const signInRequest = useRef(false);
+  const redirectTo = makeRedirectUri({ scheme: OAUTH_REDIRECT_SCHEME, path: OAUTH_REDIRECT_PATH });
+  const [codeExchange] = useState(() => new AuthCodeExchange(async (code, flowId) => {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
+    if (error) throw error;
+    if (!data.session) throw new Error('로그인을 완료하지 못했습니다.');
+    setSession(data.session);
+  }));
+  const completeSignIn = useCallback(async (url: string) => {
+    const { code, flowId } = parseOAuthCallback(url, redirectTo);
+    await codeExchange.run(code, flowId);
+  }, [codeExchange, redirectTo]);
+  const sendSignInEmail = useCallback(async (value: string) => {
+    if (!isSupabaseConfigured) throw new Error('로그인 연결을 준비 중이에요.');
+    const email = normalizeSignInEmail(value);
+    if (signInRequest.current) throw new Error('진행 중인 로그인 요청을 기다려 주세요.');
+    signInRequest.current = true;
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } });
+      if (error) throw new Error(emailAuthErrorMessage(error));
+    } finally {
+      signInRequest.current = false;
+    }
+  }, [redirectTo]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
+    let active = true;
+    let authChanged = false;
+    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      authChanged = true;
+      if (active) setSession(nextSession);
+    });
     void supabase.auth.getSession()
-      .then(({ data }) => setSession(data.session))
-      .catch(() => setSession(null))
-      .finally(() => setLoading(false));
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
-    return () => data.subscription.unsubscribe();
+      .then(({ data }) => { if (active && !authChanged) setSession(data.session); })
+      .catch(() => { if (active && !authChanged) setSession(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -54,41 +86,39 @@ export function AuthProvider({ children }: PropsWithChildren) {
     () => ({
       session,
       loading,
+      sendSignInEmail,
+      completeSignIn,
       async signIn(provider) {
         if (!isSupabaseConfigured) throw new Error('Supabase 환경 변수가 설정되지 않았습니다.');
-        const redirectTo = makeRedirectUri({
-          scheme: OAUTH_REDIRECT_SCHEME,
-          path: OAUTH_REDIRECT_PATH,
-        });
-        const { data, error } = await supabase.auth.signInWithOAuth({
-          provider,
-          options: { redirectTo, skipBrowserRedirect: true },
-        });
-        if (error) throw error;
-        if (!data.url) throw new Error('로그인 URL을 만들지 못했습니다.');
-        const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-        if (result.type !== 'success') {
-          console.info('OAuth session ended without a callback.', { provider, resultType: result.type });
-          return;
-        }
-        let code: string;
+        if (signInRequest.current) throw new Error('진행 중인 로그인 요청을 기다려 주세요.');
+        signInRequest.current = true;
         try {
-          ({ code } = parseOAuthCallback(result.url, redirectTo));
-        } catch (callbackError) {
-          const reason = callbackError instanceof OAuthCallbackError ? callbackError.reason : 'unknown';
-          const context = {
+          const { data, error } = await supabase.auth.signInWithOAuth({
             provider,
-            reason,
-          };
-          if (reason === 'access_denied') {
-            console.info('OAuth session was cancelled by the user.', context);
+            options: { redirectTo, skipBrowserRedirect: true },
+          });
+          if (error) throw error;
+          if (!data.url) throw new Error('로그인 URL을 만들지 못했습니다.');
+          const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+          if (result.type !== 'success') {
+            console.info('OAuth session ended without a callback.', { provider, resultType: result.type });
             return;
           }
-          console.warn('OAuth callback rejected.', context);
-          throw callbackError;
+          try {
+            await completeSignIn(result.url);
+          } catch (callbackError) {
+            const reason = callbackError instanceof OAuthCallbackError ? callbackError.reason : 'unknown';
+            const context = { provider, reason };
+            if (reason === 'access_denied') {
+              console.info('OAuth session was cancelled by the user.', context);
+              return;
+            }
+            console.warn('OAuth callback rejected.', context);
+            throw callbackError;
+          }
+        } finally {
+          signInRequest.current = false;
         }
-        const exchange = await supabase.auth.exchangeCodeForSession(code);
-        if (exchange.error) throw exchange.error;
       },
       async signInForE2E() {
         if (!isE2EAuthEnabled) throw new Error('E2E 인증은 전용 테스트 빌드에서만 사용할 수 있습니다.');
@@ -113,7 +143,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (signOutError) throw signOutError;
       },
     }),
-    [loading, session],
+    [completeSignIn, loading, redirectTo, sendSignInEmail, session],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -59,25 +59,25 @@
     },
     {
       "id": "authentication",
-      "title": "Google·Apple 로그인, 세션 복구, 로그아웃",
-      "automated": ["apps/mobile/src/auth/oauthCallback.test.ts", ".maestro/authenticated.yml"],
-      "live": [],
-      "manual": ["실제 Google 로그인", "실제 Apple 로그인", "OAuth 취소와 딥링크 복귀"],
-      "failureCases": ["로그인 취소", "변조된 callback", "토큰 저장 실패"]
+      "title": "이메일·Google·Apple 로그인, 세션 복구, 로그아웃",
+      "automated": ["apps/mobile/src/auth/oauthCallback.test.ts", ".maestro/authenticated.yml", "apps/mobile/src/auth/emailAuth.test.ts", "apps/mobile/src/auth/installAuthCrypto.test.ts", ".maestro/email-sign-in-request.yml", ".maestro/email-sign-in-session.yml", ".maestro/email-sign-in-verify-saved.yml", ".maestro/auth-invalid-link.yml"],
+      "live": ["scripts/beta-data-smoke.mjs", "scripts/beta-email-data-smoke.mjs", "scripts/beta-email-app-smoke.mjs"],
+      "manual": ["실제 Google 로그인", "실제 Apple 로그인", "OAuth 취소와 딥링크 복귀", "운영 SMTP에서 일반 베타 주소의 메일 수신·앱 링크 복귀 확인"],
+      "failureCases": ["로그인 취소", "변조된 callback", "토큰 저장 실패", "잘못된 이메일", "같은 인증 코드 중복 교환", "발송 제한", "다른 기기에서 링크 교환", "Android PKCE S256 누락"]
     },
     {
       "id": "route-save-community",
       "title": "코스 저장·공개·좋아요·북마크·복제·신고",
-      "automated": ["apps/mobile/src/features/designer/routeSave.test.ts", "supabase/tests/route_flow.sql", ".maestro/authenticated.yml"],
-      "live": [],
+      "automated": ["apps/mobile/src/features/designer/routeSave.test.ts", "supabase/tests/route_flow.sql", ".maestro/authenticated.yml", "apps/mobile/src/features/community/communityApi.test.ts", ".maestro/community-session.yml"],
+      "live": ["scripts/beta-data-smoke.mjs", "scripts/beta-email-app-smoke.mjs"],
       "manual": [],
-      "failureCases": ["비로그인 저장", "중복 좋아요", "중복 신고", "다른 사용자 원본 수정"]
+      "failureCases": ["비로그인 저장", "중복 좋아요", "중복 신고", "다른 사용자 원본 수정", "계정 전환 후 다른 사용자의 선택 상태 표시", "선택 상태 조회 실패", "북마크 해제 후 보관함 갱신"]
     },
     {
       "id": "authorization-moderation",
       "title": "RLS, 관리자 숨김·복구, 계정 삭제",
       "automated": ["supabase/tests/rls.sql", "supabase/tests/route_flow.sql"],
-      "live": [],
+      "live": ["scripts/beta-data-smoke.mjs"],
       "manual": ["베타 프로젝트 계정 삭제 후 재로그인 차단 확인"],
       "failureCases": ["타인 비공개 코스 접근", "user_metadata 관리자 위조", "일반 사용자 관리 작업"]
     }

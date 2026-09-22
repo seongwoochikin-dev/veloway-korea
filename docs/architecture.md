@@ -1,5 +1,7 @@
 # RideKorea 아키텍처
 
+초기 클라우드 구성·무료 한도·비용 제한·유료 전환 기준은 [무료 운영 환경 설계](release/free-tier-operations-plan.md)를 참고합니다. 실제 배포 전 설계이며 계정별 가용성과 성능 검증이 필요합니다.
+
 ```text
 Expo mobile ──publishable key/JWT──> Supabase Data API
      │                                  ├─ Postgres + PostGIS + RLS

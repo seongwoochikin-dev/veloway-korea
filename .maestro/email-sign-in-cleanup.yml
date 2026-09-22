@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+---
+- stopApp
+- launchApp
+- tapOn:
+    id: tab-profile
+- runFlow:
+    when:
+      visible: ${TEST_EMAIL}
+    commands:
+      - tapOn:
+          id: profile-sign-out

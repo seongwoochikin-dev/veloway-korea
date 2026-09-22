@@ -88,13 +88,15 @@ export function parseOAuthCallback(callbackUrl: string, redirectUrl: string) {
     );
   }
 
-  const code = callback.searchParams.get('code');
-  if (!code) {
+  const codes = callback.searchParams.getAll('code');
+  const code = codes[0];
+  if (codes.length !== 1 || !code?.trim()) {
     throw new OAuthCallbackError(
       '인증 코드를 받지 못했습니다. 다시 로그인해 주세요.',
       'missing_code',
     );
   }
 
-  return { code };
+  const flowId = callback.searchParams.get('sb_flow_id');
+  return { code, ...(flowId ? { flowId } : {}) };
 }

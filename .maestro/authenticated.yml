@@ -60,12 +60,18 @@ appId: ${APP_ID}
 - assertVisible: E2E 한강 코스
 - tapOn:
     id: route-like-1
-- assertVisible: 좋아요를 반영했습니다.
-- tapOn: "확인|OK"
+- extendedWaitUntil:
+    visible:
+      id: route-like-1
+      selected: true
+    timeout: 15000
 - tapOn:
     id: route-bookmark-1
-- assertVisible: 저장 목록에 반영했습니다.
-- tapOn: "확인|OK"
+- extendedWaitUntil:
+    visible:
+      id: route-bookmark-1
+      selected: true
+    timeout: 15000
 - tapOn:
     id: route-report-1
 - tapOn: 위험한 경로

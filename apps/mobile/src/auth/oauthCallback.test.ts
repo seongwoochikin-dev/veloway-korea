@@ -26,6 +26,15 @@ describe('OAuth callback validation', () => {
     });
   });
 
+  it('preserves a PKCE flow identifier when the SDK includes it', () => {
+    expect(parseOAuthCallback(`${redirectUrl}?code=one-time-code&sb_flow_id=flow-a`, redirectUrl))
+      .toEqual({ code: 'one-time-code', flowId: 'flow-a' });
+  });
+
+  it.each(['code=', 'code=%20', 'code=first&code=second'])('rejects ambiguous or empty codes: %s', (query) => {
+    expect(() => parseOAuthCallback(`${redirectUrl}?${query}`, redirectUrl)).toThrow(OAuthCallbackError);
+  });
+
   it('accepts the same callback with a trailing slash', () => {
     expect(isExpectedOAuthCallback('veloway://auth/callback/?code=value', redirectUrl)).toBe(true);
   });

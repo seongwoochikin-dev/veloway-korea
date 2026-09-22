@@ -38,7 +38,7 @@ appId: ${APP_ID}
     id: route-road-walk
 - extendedWaitUntil:
     visible:
-      id: route-save-open
+      id: route-road-walk
       enabled: true
     timeout: 30000
 - scrollUntilVisible:
@@ -46,6 +46,50 @@ appId: ${APP_ID}
       id: route-road-safety
     direction: DOWN
 - assertVisible: .*하차·도보.*
+# Bicycle and walking networks may snap to different sides of a road.
+# In that case saving/sharing must stay blocked and expose the repair action.
+- runFlow:
+    when:
+      visible:
+        id: route-connection-error
+    commands:
+      - assertVisible:
+          id: route-save-open
+          enabled: false
+      - assertVisible:
+          id: route-gpx-share
+          enabled: false
+      - tapOn:
+          id: route-fix-connection
+- runFlow:
+    when:
+      notVisible:
+        id: route-connection-error
+    commands:
+      - assertVisible:
+          id: route-save-open
+          enabled: true
+# Removing the shared waypoint must clear stale routes and produce a savable
+# single segment. Then inserting a new waypoint must invalidate that result.
+- scrollUntilVisible:
+    element:
+      id: route-waypoint-1
+    direction: UP
+- tapOn:
+    id: route-waypoint-1
+- tapOn:
+    id: route-waypoint-delete
+- assertNotVisible:
+    id: route-waypoint-2
+- assertNotVisible:
+    id: route-save-open
+- tapOn:
+    id: route-calculate
+- extendedWaitUntil:
+    visible:
+      id: route-save-open
+      enabled: true
+    timeout: 30000
 - scrollUntilVisible:
     element:
       id: route-insert-waypoint
@@ -57,4 +101,4 @@ appId: ${APP_ID}
 - assertNotVisible:
     id: route-save-open
 - assertVisible:
-    id: route-waypoint-3
+    id: route-waypoint-2

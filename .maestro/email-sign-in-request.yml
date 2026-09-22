@@ -1,0 +1,21 @@
+# Uses the app's normal email login. TEST_EMAIL must belong to the local test.
+appId: ${APP_ID}
+---
+- launchApp
+- tapOn:
+    id: tab-profile
+- tapOn:
+    id: profile-sign-in-email
+- tapOn:
+    id: email-sign-in-input
+- inputText: ${TEST_EMAIL}
+- hideKeyboard
+- tapOn:
+    id: email-sign-in-send
+- extendedWaitUntil:
+    visible:
+      id: email-sign-in-sent
+    timeout: 20000
+- assertVisible:
+    id: email-sign-in-send
+    enabled: false
